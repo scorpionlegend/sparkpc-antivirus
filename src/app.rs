@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 
 use egui::{
@@ -11,6 +12,8 @@ use egui::{
 
 use crate::model::*;
 use crate::theme::{self, Icon, Palette};
+
+use crate::engine::{self, EngineEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -145,6 +148,8 @@ pub struct AegisApp {
     pub scan_history: Vec<ScanHistoryEntry>,
     pub scan_counter: u32,
     pub custom_path: String,
+    /// Events from the background file engine of the running scan.
+    pub scan_hits: Option<Receiver<EngineEvent>>,
 
     pub quarantine: Vec<QuarantineItem>,
     pub next_quarantine_id: u32,
@@ -205,7 +210,8 @@ impl AegisApp {
                 },
             ],
             scan_counter: 0,
-            custom_path: "C:\\Users\\Public\\Downloads".into(),
+            custom_path: default_scan_folder(),
+            scan_hits: None,
             quarantine: vec![
                 QuarantineItem {
                     id: 1,
@@ -275,13 +281,51 @@ impl AegisApp {
         let mut want_repaint = false;
 
         // Scan engine.
+        // First, feed in the events of the real file engine (it runs beside the
+        // UI on its own thread while the scan animation advances).
+        let mut events: Vec<EngineEvent> = Vec::new();
+        let mut disconnected = false;
+        if let Some(rx) = &self.scan_hits {
+            loop {
+                match rx.try_recv() {
+                    Ok(ev) => events.push(ev),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if disconnected {
+            self.scan_hits = None;
+        }
+        if !events.is_empty() {
+            if let Some(scan) = &mut self.scan {
+                for ev in events {
+                    scan.files_scanned += 1;
+                    scan.current_file = ev.path.display().to_string();
+                    if let Some(threat) = ev.threat {
+                        let id = scan.findings.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+                        scan.findings.push(Finding {
+                            id,
+                            stage: 0,
+                            severity: Severity::Threat,
+                            title: threat,
+                            detail: ev.path.display().to_string(),
+                            resolved: false,
+                        });
+                    }
+                }
+            }
+        }
+
         let mut finished: Option<(ScanKind, u32, f64)> = None;
         if let Some(scan) = &mut self.scan {
             if scan.status == ScanStatus::Running {
                 want_repaint = true;
                 scan.elapsed += dt as f64;
                 scan.stage_elapsed += dt;
-                scan.files_scanned += (dt as f64 * 520.0) as u64;
                 let stage_len = stage_seconds(scan.kind);
                 scan.stage_progress += dt / stage_len * 100.0;
                 if scan.stage_progress >= 100.0 {
@@ -295,7 +339,6 @@ impl AegisApp {
                         finished = Some((scan.kind, scan.unresolved() as u32, scan.elapsed));
                     }
                 }
-                scan.current_file = scan.kind.sample_file(scan.files_scanned);
             }
         }
         if let Some((kind, issues, duration)) = finished {
@@ -544,12 +587,40 @@ impl AegisApp {
             stage_elapsed: 0.0,
         });
         self.page = Page::Scans;
+        // The real file engine runs on its own thread beside the UI.
+        #[cfg(not(test))]
+        self.spawn_engine(kind);
         self.notify(
             &format!("{} started", kind.title()),
             "You can keep using this PC while SparkPC checks it.",
             Severity::Info,
             false,
         );
+    }
+
+    /// Starts the background scan of real files for this scan kind.
+    fn spawn_engine(&mut self, kind: ScanKind) {
+        let root = self.scan_root(kind);
+        let limit = match kind {
+            ScanKind::Smart => 20_000,
+            ScanKind::Full => 200_000,
+            ScanKind::Custom => 50_000,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || engine::scan_tree(root, limit, tx));
+        self.scan_hits = Some(rx);
+    }
+
+    /// Where the real file engine looks: the chosen folder for a custom scan,
+    /// the user's home folder otherwise.
+    fn scan_root(&self, kind: ScanKind) -> PathBuf {
+        if kind == ScanKind::Custom {
+            let path = PathBuf::from(self.custom_path.trim());
+            if path.is_dir() {
+                return path;
+            }
+        }
+        home_dir().unwrap_or_else(|| PathBuf::from("."))
     }
 
     fn build_findings(&self, kind: ScanKind, seed: u32) -> Vec<Finding> {
@@ -572,9 +643,6 @@ impl AegisApp {
         };
         match kind {
             ScanKind::Smart => {
-                if seed % 3 != 0 {
-                    push(0, Severity::Threat, "Win32:Malware-gen", "C:\\Users\\Public\\Downloads\\invoice_2026.exe", &mut out);
-                }
                 push(1, Severity::Warning, "1.8 GB of junk files", "Temporary files, browser cache and leftovers", &mut out);
                 push(2, Severity::Warning, "3 broken shortcuts", "On the desktop and in the Start menu", &mut out);
                 push(3, Severity::Warning, "17 invalid registry entries", "Left behind by removed programs", &mut out);
@@ -584,17 +652,11 @@ impl AegisApp {
                 push(5, Severity::Warning, "9 tracking cookies", "Used to follow you between sites", &mut out);
             }
             ScanKind::Full => {
-                push(0, Severity::Threat, "Win64:Trojan-B", "C:\\Windows\\Temp\\svc_update.exe", &mut out);
                 push(1, Severity::Warning, "2 startup items slow the boot", "MediaShare Helper, Updater Tray", &mut out);
-                push(2, Severity::Threat, "JS:Downloader-A", "C:\\Users\\Public\\AppData\\Local\\Temp\\run.js", &mut out);
                 push(2, Severity::Warning, "4.1 GB of junk files", "Old installers, logs and cache", &mut out);
-                push(4, Severity::Threat, "Rootkit:Hidden", "hidden service: winhelper32", &mut out);
             }
             ScanKind::Custom => {
                 push(0, Severity::Warning, "642 MB of junk files", "In the selected folder", &mut out);
-                if seed % 2 == 1 {
-                    push(0, Severity::Threat, "PUP:Win32/Adware", "C:\\Users\\Public\\Downloads\\free_converter_setup.exe", &mut out);
-                }
             }
         }
         out
@@ -1380,6 +1442,17 @@ fn save_png(image: &egui::ColorImage, path: &std::path::Path) {
     }
 }
 
+/// The user's home folder, the default place the file engine looks.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+fn default_scan_folder() -> String {
+    home_dir().map(|p| p.display().to_string()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1396,7 +1469,7 @@ mod tests {
         let scan = app.scan.as_ref().unwrap();
         assert_eq!(scan.status, ScanStatus::Finished);
         assert_eq!(scan.overall(), 100);
-        assert!(scan.findings.len() >= 5);
+        assert!(scan.findings.len() >= 4);
         assert!(app.scan_history.len() >= 3);
         app.resolve_all();
         assert_eq!(app.scan.as_ref().unwrap().unresolved(), 0);
@@ -1476,16 +1549,42 @@ mod tests {
         let mut app = AegisApp::new(None);
         let before = app.quarantine.len();
         app.start_scan(ScanKind::Full);
-        let threat = app
-            .scan
-            .as_ref()
-            .unwrap()
+        app.scan.as_mut().unwrap().findings.push(Finding {
+            id: 999,
+            stage: 0,
+            severity: Severity::Threat,
+            title: "EICAR-Test-File".into(),
+            detail: "C:\\Users\\Public\\eicar.com".into(),
+            resolved: false,
+        });
+        app.resolve(999);
+        assert_eq!(app.quarantine.len(), before + 1);
+    }
+
+    #[test]
+    fn engine_events_become_findings() {
+        let mut app = AegisApp::new(None);
+        let ctx = egui::Context::default();
+        app.start_scan(ScanKind::Smart);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.scan_hits = Some(rx);
+        tx.send(EngineEvent {
+            path: PathBuf::from("C:\\Users\\Public\\eicar.com"),
+            threat: Some("EICAR-Test-File".into()),
+        })
+        .unwrap();
+        tx.send(EngineEvent {
+            path: PathBuf::from("C:\\Users\\Public\\notes.txt"),
+            threat: None,
+        })
+        .unwrap();
+        app.tick(&ctx, 1.0 / 60.0);
+        let scan = app.scan.as_ref().unwrap();
+        assert_eq!(scan.files_scanned, 2);
+        assert!(scan
             .findings
             .iter()
-            .find(|f| f.severity == Severity::Threat)
-            .map(|f| f.id)
-            .unwrap();
-        app.resolve(threat);
-        assert_eq!(app.quarantine.len(), before + 1);
+            .any(|f| f.severity == Severity::Threat && f.title == "EICAR-Test-File"));
+        assert!(scan.current_file.ends_with("notes.txt"));
     }
 }

@@ -44,6 +44,9 @@ its shields and their state.
 
 - **Smart Scan** &mdash; a six-stage scan through running programs, startup items, browser
   habits, vulnerable settings and junk, with live progress and per-stage findings.
+- **A real file engine** &mdash; scans read actual files (the selected folder for a custom
+  scan, your home folder otherwise) in the background and flag the EICAR test file and
+  known-bad SHA-256 hashes. No heuristics, no definitions: it is not a full antivirus.
 - **Full Scan** &mdash; sweeps every area the scanner knows about.
 - **Custom Scan** &mdash; pick exactly the folders and drives you want.
 - **Scan history** &mdash; what ran, when, and what it found.
@@ -143,8 +146,10 @@ Useful flags:
 
 ## What this is (and isn't)
 
-This is a UI and behaviour rebuild made for learning and fun. The scanner is simulated and
-does **not** detect real malware &mdash; do not rely on it for real protection.
+This is a UI and behaviour rebuild made for learning and fun, with a small real scan
+engine on top: it walks actual files and detects the EICAR test file and a short list of
+known-bad SHA-256 hashes. It has no heuristics, no cloud lookups and no malware
+definitions &mdash; do not rely on it for real protection.
 
 Not affiliated with AVG or Gen Digital. No AVG artwork or wording is used; the interface is
 original work inspired by the product category.

@@ -7,6 +7,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod engine;
 mod icon_raster;
 mod model;
 mod pages;
