@@ -37,9 +37,9 @@ jobs:
         run: |
           mkdir -p dist
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp target/release/aegis.exe dist/SparkPC-Antivirus-windows-x64.exe
+            cp target/release/sparkpc-antivirus.exe dist/SparkPC-Antivirus-windows-x64.exe
           else
-            tar -czf "dist/SparkPC-Antivirus-${{ matrix.name }}.tar.gz" -C target/release aegis
+            tar -czf "dist/SparkPC-Antivirus-${{ matrix.name }}.tar.gz" -C target/release sparkpc-antivirus
           fi
       - uses: actions/upload-artifact@v4
         with:

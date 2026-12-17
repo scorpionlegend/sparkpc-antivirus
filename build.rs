@@ -12,7 +12,7 @@ fn main() {
         return;
     }
 
-    let ico = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("aegis.ico");
+    let ico = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("sparkpc.ico");
     std::fs::write(&ico, ico_bytes(&[16, 24, 32, 48, 64, 128, 256])).unwrap();
 
     // rc.exe ships with the Windows SDK but is often not on PATH.
@@ -27,7 +27,7 @@ fn main() {
     res.set_icon(ico.to_str().unwrap());
     res.set("FileDescription", "SparkPC - Antivirus");
     res.set("ProductName", "SparkPC - Antivirus");
-    res.set("OriginalFilename", "aegis.exe");
+    res.set("OriginalFilename", "sparkpc-antivirus.exe");
     res.compile().unwrap();
 }
 

@@ -1,5 +1,5 @@
 [package]
-name = "aegis"
+name = "sparkpc-antivirus"
 version = "0.2.0"
 edition = "2021"
 description = "SparkPC - Antivirus: a desktop antivirus utility rebuilt in Rust with egui"
@@ -17,5 +17,5 @@ opt-level = 2
 winresource = "0.1"
 
 [[bin]]
-name = "aegis"
+name = "sparkpc-antivirus"
 path = "src/main.rs"
