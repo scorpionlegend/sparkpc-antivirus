@@ -41,6 +41,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $exe = (Resolve-Path target/release/sparkpc-antivirus.exe).Path
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/sparkpc-antivirus.exe dist/SparkPC-Antivirus-windows-x64.exe
 
@@ -49,7 +50,7 @@ jobs:
             $bin = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset*\bin\candle.exe" | Select-Object -First 1
             $env:Path += ";" + $bin.DirectoryName
           }
-          candle.exe -nologo -dVersion=$version -dExePath="$PWD\target\release\sparkpc-antivirus.exe" -out "dist\main.wixobj" packaging\windows\main.wxs
+          candle.exe -nologo ("-dVersion=" + $version) ("-dExePath=" + $exe) -out "dist\main.wixobj" packaging\windows\main.wxs
           light.exe -nologo -out "dist\SparkPC-Antivirus-windows-x64.msi" "dist\main.wixobj"
           Remove-Item dist\main.wixobj
 
@@ -116,7 +117,9 @@ jobs:
 
           # Flatpak.
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          branch=$(flatpak remote-ls --user flathub --columns=ref | awk -F/ '$1=="org.freedesktop.Platform" && $2=="x86_64" {print $3}' | sort -V | tail -1)
+          branch=$(flatpak remote-ls --user flathub --columns=ref | grep -oE 'org\.freedesktop\.Platform/x86_64/[0-9.]+' | cut -d/ -f3 | sort -V | tail -1)
+          echo "flatpak runtime branch: $branch"
+          test -n "$branch"
           flatpak install --user -y flathub "org.freedesktop.Platform//$branch" "org.freedesktop.Sdk//$branch"
           mkdir -p flatpak-src
           cp packaging/linux/io.github.scorpionlegend.SparkPCAntivirus.yml flatpak-src/
