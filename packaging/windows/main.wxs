@@ -25,13 +25,13 @@
     </Directory>
 
     <DirectoryRef Id="INSTALLFOLDER">
-      <Component Id="MainExecutable" Guid="2F6C1A9E-7B3D-4C85-A2E1-9F4D6B8A0C53">
+      <Component Id="MainExecutable" Guid="2F6C1A9E-7B3D-4C85-A2E1-9F4D6B8A0C53" Win64="yes">
         <File Id="ExeFile" Source="$(var.ExePath)" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="ApplicationProgramsFolder">
-      <Component Id="ApplicationShortcut" Guid="8D3E5B7A-1C9F-4A26-B8D4-6E2F0A3C5B97">
+      <Component Id="ApplicationShortcut" Guid="8D3E5B7A-1C9F-4A26-B8D4-6E2F0A3C5B97" Win64="yes">
         <Shortcut Id="StartMenuShortcut"
                   Name="SparkPC Antivirus"
                   Description="Native antivirus suite"
