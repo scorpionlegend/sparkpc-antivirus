@@ -52,7 +52,7 @@ jobs:
           }
           candle.exe -nologo ("-dVersion=" + $version) ("-dExePath=" + $exe) -out "dist\main.wixobj" packaging\windows\main.wxs
           light.exe -nologo -out "dist\SparkPC-Antivirus-windows-x64.msi" "dist\main.wixobj"
-          Remove-Item dist\main.wixobj
+          Remove-Item dist\main.wixobj, dist\*.wixpdb
 
       # --------------------------------------------------------------- macOS
       - name: Package (macOS)
