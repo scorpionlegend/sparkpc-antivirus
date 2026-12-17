@@ -1528,9 +1528,15 @@ impl AegisApp {
                 }
             }
             for (i, on) in changes {
+                let is_self = self.startup[i].name == crate::startup::SELF_NAME;
                 let result = self.startup[i].set_enabled(on);
                 match result {
-                    Ok(()) => self.refresh_startup(),
+                    Ok(()) => {
+                        if is_self {
+                            self.settings.launch_at_startup = on;
+                        }
+                        self.refresh_startup();
+                    }
                     Err(error) => self.notify(
                         "Could not change the startup item",
                         &error,
@@ -1819,6 +1825,7 @@ impl AegisApp {
         let mut check_now = false;
         let mut check_app = false;
         let mut start_download = false;
+        let mut autostart_changed = false;
 
         theme::section(ui, &p, "General");
         theme::card(ui, &p, |ui| {
@@ -1828,7 +1835,9 @@ impl AegisApp {
             theme::divider(ui, &p);
             theme::toggle_row(ui, &p, "Do Not Disturb", "Hide all messages while it is on", &mut self.settings.do_not_disturb);
             theme::divider(ui, &p);
-            theme::toggle_row(ui, &p, "Start with Windows", "Open SparkPC when this PC starts", &mut self.settings.launch_at_startup);
+            if theme::toggle_row(ui, &p, "Start with Windows", "Open SparkPC when this PC starts", &mut self.settings.launch_at_startup) {
+                autostart_changed = true;
+            }
             theme::divider(ui, &p);
             theme::toggle_row(
                 ui,
@@ -1853,6 +1862,9 @@ impl AegisApp {
                 Palette::dark()
             };
             theme::setup_style(ui.ctx(), &self.palette, self.settings.light_theme);
+        }
+        if autostart_changed {
+            self.apply_autostart();
         }
 
         ui.add_space(14.0);

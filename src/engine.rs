@@ -51,6 +51,21 @@ pub fn signature_count() -> usize {
     known_bad().read().map(|list| list.len()).unwrap_or(0)
 }
 
+/// Serializes the tests that swap the global signature list.
+#[cfg(test)]
+pub(crate) static SIGNATURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Puts the built-in list back (tests swap the list).
+#[cfg(test)]
+pub(crate) fn reset_signatures() {
+    install_signatures(
+        BUILTIN
+            .iter()
+            .map(|(hash, name)| (hash.to_string(), name.to_string()))
+            .collect(),
+    );
+}
+
 /// Files bigger than this are not read (the test signatures are tiny).
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -345,18 +360,14 @@ mod tests {
 
     #[test]
     fn installed_signatures_are_used_by_the_engine() {
+        let _guard = SIGNATURE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let data = b"a file the built-in list does not know";
         let hash = sha256_hex(data);
         assert_eq!(signature(data), None);
         install_signatures(vec![(hash, "Test-Threat".into())]);
         assert_eq!(signature(data).as_deref(), Some("Test-Threat"));
         // Put the built-in list back for the other tests.
-        install_signatures(
-            BUILTIN
-                .iter()
-                .map(|(hash, name)| (hash.to_string(), name.to_string()))
-                .collect(),
-        );
+        reset_signatures();
         assert_eq!(signature(data), None);
     }
 

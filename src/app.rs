@@ -15,6 +15,7 @@ use crate::theme::{self, Icon, Palette};
 
 use crate::addons;
 use crate::engine::{self, EngineEvent};
+use crate::realtime;
 use crate::startup;
 use crate::update;
 
@@ -167,6 +168,11 @@ pub struct AegisApp {
 
     /// A scan finding whose action waits for the user to confirm.
     pub pending_addons: Option<PendingAddons>,
+    /// Threats caught by the real-time file shield.
+    pub realtime: Option<realtime::Watcher>,
+    /// Seconds since the configuration was last saved, and the saved text.
+    config_timer: f32,
+    saved_config: String,
 
     pub notifications: Vec<NotificationItem>,
     pub toasts: Vec<Toast>,
@@ -258,6 +264,9 @@ impl AegisApp {
             ],
             next_quarantine_id: 3,
             pending_addons: None,
+            realtime: None,
+            config_timer: 0.0,
+            saved_config: String::new(),
             notifications: vec![],
             toasts: vec![],
             junk: default_junk(),
@@ -289,6 +298,12 @@ impl AegisApp {
             shield_dialog: None,
             shot,
         };
+        // Settings, shields and the firewall come back from the last run.
+        app.load_config();
+        if app.settings.light_theme {
+            app.palette = Palette::light();
+        }
+        app.saved_config = app.config_json().to_string();
         // Definitions downloaded by an earlier run are loaded and used.
         if let Some(bundle) = engine::load_cached() {
             engine::install_signatures(bundle.entries.clone());
@@ -431,6 +446,51 @@ impl AegisApp {
                 if issues == 0 { Severity::Info } else { Severity::Warning },
                 true,
             );
+        }
+
+        // Real-time file shield: it follows the File Shield switch and holds
+        // anything it catches.
+        let file_shield_on = self
+            .shields
+            .iter()
+            .any(|s| s.name == "File Shield" && s.enabled);
+        #[cfg(not(test))]
+        {
+            if file_shield_on && self.realtime.is_none() {
+                self.realtime = Some(realtime::Watcher::start(realtime::watch_dirs()));
+            }
+        }
+        let mut caught = Vec::new();
+        if let Some(watcher) = &self.realtime {
+            while let Ok(item) = watcher.try_recv() {
+                if file_shield_on {
+                    caught.push(item);
+                }
+            }
+        }
+        for item in caught {
+            match self.add_quarantine(&item.threat, &item.path.display().to_string()) {
+                Ok(()) => self.notify(
+                    "Threat blocked",
+                    &format!(
+                        "{} was found in {} and moved to Quarantine.",
+                        item.threat,
+                        item.path.display()
+                    ),
+                    Severity::Warning,
+                    true,
+                ),
+                Err(error) => self.notify(
+                    "Threat found",
+                    &format!(
+                        "{} in {} - it could not be quarantined: {error}",
+                        item.threat,
+                        item.path.display()
+                    ),
+                    Severity::Warning,
+                    true,
+                ),
+            }
         }
 
         // VPN connection animation.
@@ -611,6 +671,17 @@ impl AegisApp {
             }
         }
 
+        // Keep the configuration file in step with the UI (at most every 0.5 s).
+        self.config_timer += dt;
+        if self.config_timer >= 0.5 {
+            self.config_timer = 0.0;
+            let json = self.config_json().to_string();
+            if json != self.saved_config {
+                self.saved_config = json.clone();
+                self.save_config(&json);
+            }
+        }
+
         // Expire toasts.
         let now = self.session_time;
         self.toasts.retain(|t| now - t.born < 4.6);
@@ -751,6 +822,98 @@ impl AegisApp {
     /// Re-reads the startup entries after one was turned on or off.
     pub fn refresh_startup(&mut self) {
         self.startup = load_startup();
+    }
+
+    /// Creates or removes the sign-in entry the "Start with Windows" setting promises.
+    pub fn apply_autostart(&mut self) {
+        #[cfg(not(test))]
+        {
+            if let Err(error) = startup::set_self_autostart(self.settings.launch_at_startup) {
+                self.notify("Could not change the sign-in item", &error, Severity::Warning, true);
+            }
+        }
+    }
+
+    /// The parts of the state that survive a restart.
+    fn config_json(&self) -> serde_json::Value {
+        let shields: serde_json::Map<String, serde_json::Value> = self
+            .shields
+            .iter()
+            .map(|s| (s.name.to_string(), serde_json::Value::Bool(s.enabled)))
+            .collect();
+        serde_json::json!({
+            "settings": {
+                "notifications": self.settings.notifications,
+                "sounds": self.settings.sounds,
+                "auto_update": self.settings.auto_update,
+                "do_not_disturb": self.settings.do_not_disturb,
+                "launch_at_startup": self.settings.launch_at_startup,
+                "light_theme": self.settings.light_theme,
+                "scan_reminder": self.settings.scan_reminder,
+            },
+            "shields": shields,
+            "firewall": self.firewall_enabled,
+        })
+    }
+
+    fn apply_config(&mut self, value: &serde_json::Value) {
+        if let Some(settings) = value["settings"].as_object() {
+            let on = |key: &str, fallback: bool| {
+                settings
+                    .get(key)
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(fallback)
+            };
+            self.settings.notifications = on("notifications", self.settings.notifications);
+            self.settings.sounds = on("sounds", self.settings.sounds);
+            self.settings.auto_update = on("auto_update", self.settings.auto_update);
+            self.settings.do_not_disturb = on("do_not_disturb", self.settings.do_not_disturb);
+            self.settings.launch_at_startup =
+                on("launch_at_startup", self.settings.launch_at_startup);
+            self.settings.light_theme = on("light_theme", self.settings.light_theme);
+            self.settings.scan_reminder = on("scan_reminder", self.settings.scan_reminder);
+        }
+        if let Some(switches) = value["shields"].as_object() {
+            for shield in &mut self.shields {
+                if let Some(enabled) = switches.get(shield.name).and_then(|v| v.as_bool()) {
+                    shield.enabled = enabled;
+                }
+            }
+        }
+        if let Some(firewall) = value["firewall"].as_bool() {
+            self.firewall_enabled = firewall;
+        }
+    }
+
+    fn load_config(&mut self) {
+        #[cfg(test)]
+        return;
+        #[cfg(not(test))]
+        {
+            let Some(dir) = engine::data_dir() else {
+                return;
+            };
+            let Ok(text) = std::fs::read_to_string(dir.join("config.json")) else {
+                return;
+            };
+            let Ok(value) = serde_json::from_str(&text) else {
+                return;
+            };
+            self.apply_config(&value);
+        }
+    }
+
+    fn save_config(&self, text: &str) {
+        #[cfg(test)]
+        let _ = text;
+        #[cfg(not(test))]
+        {
+            let Some(dir) = engine::data_dir() else {
+                return;
+            };
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("config.json"), text);
+        }
     }
 
     /// Starts a real definition update: the signature file is fetched on a
@@ -2284,6 +2447,22 @@ mod tests {
         let id = item.id;
         app.delete_quarantine(id);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_configuration_round_trips() {
+        let mut app = AegisApp::new(None);
+        app.settings.light_theme = true;
+        app.settings.notifications = false;
+        app.shields[0].enabled = false;
+        app.firewall_enabled = false;
+        let value = app.config_json();
+        let mut other = AegisApp::new(None);
+        other.apply_config(&value);
+        assert!(other.settings.light_theme);
+        assert!(!other.settings.notifications);
+        assert!(!other.shields[0].enabled);
+        assert!(!other.firewall_enabled);
     }
 
     #[test]

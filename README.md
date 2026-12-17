@@ -64,6 +64,9 @@ its shields and their state.
 
 ### Watch your back in real time
 
+- **Real-time File Shield** &mdash; while it is on, it watches your Downloads,
+  Desktop and temp folders and moves anything matching a signature to
+  Quarantine the moment it appears.
 - **Twelve protection shields** &mdash; each with its own switch, its settings key and a
   clear reason (and a fix) when something is turned off.
 - **Firewall** &mdash; on/off, network profile (Public / Private / Domain), ask mode, per-app
@@ -94,7 +97,9 @@ its shields and their state.
 
 ### Make it yours
 
-- **Settings** &mdash; light or dark theme, the scan scheduler, update mode and more.
+- **Settings** &mdash; light or dark theme, the scan scheduler, update mode and more;
+  your settings, shields and firewall state are remembered between runs, and
+  "Start with Windows" really registers the app at sign-in.
 - **Custom titlebar** &mdash; the app draws its own window chrome, and the icon is drawn
   procedurally in code.
 

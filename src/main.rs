@@ -18,6 +18,8 @@ mod startup;
 mod shortcuts;
 #[cfg_attr(test, allow(dead_code))]
 mod addons;
+#[cfg_attr(test, allow(dead_code))]
+mod realtime;
 mod theme;
 mod update;
 
@@ -92,7 +94,7 @@ fn main() -> eframe::Result<()> {
                 close_frames: 0,
             });
             let mut a = AegisApp::new(shot);
-            theme::setup_style(&cc.egui_ctx, &a.palette, false);
+            theme::setup_style(&cc.egui_ctx, &a.palette, a.settings.light_theme);
             if let Some(page) = start_page {
                 a.open(page);
             }

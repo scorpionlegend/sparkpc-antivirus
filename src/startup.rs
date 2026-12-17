@@ -114,6 +114,97 @@ pub fn entries() -> Vec<StartupEntry> {
 
 /// The .lnk, .desktop and .plist files of an autostart folder, including the
 /// ones that were turned off (they end in `.disabled`).
+/// The name this app uses for its own sign-in entry.
+pub const SELF_NAME: &str = "SparkPC Antivirus";
+
+/// Turns this app's own sign-in entry on or off.
+pub fn set_self_autostart(on: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("could not locate the app: {e}"))?;
+    #[cfg(windows)]
+    {
+        let key = format!("HKCU\\{}", windows::RUN_KEY);
+        if on {
+            windows::reg(&[
+                "add",
+                &key,
+                "/v",
+                SELF_NAME,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &format!("\"{}\"", exe.display()),
+                "/f",
+            ])
+            .map(|_| ())
+        } else {
+            match windows::reg(&["delete", &key, "/v", SELF_NAME, "/f"]) {
+                Ok(_) => Ok(()),
+                // Nothing installed is not an error.
+                Err(e) if e.to_ascii_lowercase().contains("unable to find") => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = home()
+            .ok_or("no home folder")?
+            .join(".config/autostart/sparkpc-antivirus.desktop");
+        if on {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(
+                &path,
+                format!(
+                    "[Desktop Entry]\nType=Application\nName={SELF_NAME}\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+                    exe.display()
+                ),
+            )
+            .map_err(|e| e.to_string())
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let path = home().ok_or("no home folder")?.join(
+            "Library/LaunchAgents/io.github.scorpionlegend.SparkPCAntivirus.plist",
+        );
+        if on {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(
+                &path,
+                format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                     <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                     <plist version=\"1.0\"><dict>\n\
+                     <key>Label</key><string>io.github.scorpionlegend.SparkPCAntivirus</string>\n\
+                     <key>ProgramArguments</key><array><string>{}</string></array>\n\
+                     <key>RunAtLoad</key><true/>\n\
+                     </dict></plist>\n",
+                    exe.display()
+                ),
+            )
+            .map_err(|e| e.to_string())
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+    }
+}
+
+/// The .lnk, .desktop and .plist files of an autostart folder, including the
+/// ones that were turned off (they end in `.disabled`).
 fn file_entries(dir: &Path, out: &mut Vec<StartupEntry>) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
@@ -189,7 +280,7 @@ mod windows {
     /// Never flash a console window from the GUI app.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    fn reg(args: &[&str]) -> Result<String, String> {
+    pub fn reg(args: &[&str]) -> Result<String, String> {
         let out = std::process::Command::new("reg")
             .args(args)
             .creation_flags(CREATE_NO_WINDOW)
