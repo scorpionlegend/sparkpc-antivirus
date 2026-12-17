@@ -166,6 +166,9 @@ pub struct AegisApp {
     pub defs_updated: String,
     pub defs_check: Option<f32>,
     pub defs_up_to_date: bool,
+    /// Result of the background definition download, when one is running.
+    pub defs_update: Option<Receiver<Result<engine::SignatureBundle, String>>>,
+    pub defs_error: Option<String>,
 
     pub settings: Settings,
     pub days_since_smart_scan: u32,
@@ -239,6 +242,8 @@ impl AegisApp {
             defs_updated: "Today, 09:14".into(),
             defs_check: None,
             defs_up_to_date: true,
+            defs_update: None,
+            defs_error: None,
             settings: Settings {
                 notifications: true,
                 sounds: false,
@@ -253,6 +258,12 @@ impl AegisApp {
             shield_dialog: None,
             shot,
         };
+        // Definitions downloaded by an earlier run are loaded and used.
+        if let Some(bundle) = engine::load_cached() {
+            engine::install_signatures(bundle.entries.clone());
+            app.defs_version = bundle.version;
+            app.defs_updated = bundle.updated;
+        }
         app.notify(
             "Welcome back",
             "Your protection is up to date. Smart Scan is due - it has been 31 days.",
@@ -267,7 +278,7 @@ impl AegisApp {
         );
         app.notify(
             "Virus definitions updated",
-            "Version 26121600 is installed and active.",
+            &format!("Version {} is installed and active.", app.defs_version),
             Severity::Info,
             false,
         );
@@ -397,20 +408,52 @@ impl AegisApp {
             }
         }
 
-        // Definitions check animation.
-        if let Some(p) = &mut self.defs_check {
-            want_repaint = true;
-            *p += dt / 1.1;
-            if *p >= 1.0 {
-                self.defs_check = None;
-                self.defs_up_to_date = true;
+        // Definitions update: apply the downloaded file when it arrives.
+        let mut update_result: Option<Result<engine::SignatureBundle, String>> = None;
+        let mut update_done = false;
+        if let Some(rx) = &self.defs_update {
+            match rx.try_recv() {
+                Ok(result) => {
+                    update_result = Some(result);
+                    update_done = true;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => update_done = true,
+            }
+        }
+        if update_done {
+            self.defs_update = None;
+            self.defs_check = None;
+        }
+        match update_result {
+            Some(Ok(bundle)) => {
+                let count = bundle.entries.len();
+                engine::install_signatures(bundle.entries.clone());
+                self.defs_error = engine::save_cached(&bundle).err();
+                self.defs_version = bundle.version.clone();
                 self.defs_updated = "Just now".into();
+                self.defs_up_to_date = true;
                 self.notify(
-                    "Virus definitions",
-                    "You already have the latest definitions.",
+                    "Virus definitions updated",
+                    &format!("Version {} with {count} signature(s) is active.", bundle.version),
                     Severity::Info,
                     true,
                 );
+            }
+            Some(Err(error)) => {
+                self.defs_error = Some(error.clone());
+                self.notify("Definition update failed", &error, Severity::Warning, true);
+            }
+            None => {}
+        }
+
+        // Definitions check animation: the bar fills while the download runs
+        // in the background; the result above clears it.
+        if let Some(p) = &mut self.defs_check {
+            want_repaint = true;
+            *p = (*p + dt / 1.1).min(1.0);
+            if *p >= 1.0 && self.defs_update.is_none() {
+                self.defs_check = None;
             }
         }
 
@@ -570,6 +613,21 @@ impl AegisApp {
                 n.read = true;
             }
         }
+    }
+
+    /// Starts a real definition update: the signature file is fetched on a
+    /// background thread and applied in `tick` when it arrives.
+    pub fn check_definitions(&mut self) {
+        if self.defs_update.is_some() || self.defs_check.is_some() {
+            return;
+        }
+        self.defs_check = Some(0.0);
+        self.defs_error = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(engine::SignatureBundle::fetch(engine::SIGNATURE_URL));
+        });
+        self.defs_update = Some(rx);
     }
 
     pub fn start_scan(&mut self, kind: ScanKind) {
@@ -1075,9 +1133,7 @@ impl AegisApp {
                     p.text,
                 );
                 if resp.clicked() {
-                    if self.defs_check.is_none() {
-                        self.defs_check = Some(0.0);
-                    }
+                    self.check_definitions();
                 }
             });
         });

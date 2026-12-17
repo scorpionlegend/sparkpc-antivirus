@@ -6,18 +6,50 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
+use std::sync::{OnceLock, RwLock};
+use std::time::Duration;
 
 /// The standard antivirus test file: harmless, it exists so scanners can be
 /// checked end to end.
 pub const EICAR: &[u8] =
     b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 
-/// SHA-256 of known-bad files: (hex digest, threat name). The EICAR file is
-/// listed both by content and by hash so the hash path stays exercised.
-const KNOWN_BAD: &[(&str, &str)] = &[(
+/// Where definition updates are downloaded from.
+pub const SIGNATURE_URL: &str =
+    "https://raw.githubusercontent.com/scorpionlegend/sparkpc-antivirus/main/signatures.json";
+
+/// Built-in known-bad list: (SHA-256 hex digest, threat name). The EICAR file
+/// is listed both by content and by hash so the hash path stays exercised.
+/// It is replaced by the entries of a downloaded definition file.
+const BUILTIN: &[(&str, &str)] = &[(
     "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
     "EICAR-Test-File",
 )];
+
+/// The active known-bad list, shared with the scan threads.
+fn known_bad() -> &'static RwLock<Vec<(String, String)>> {
+    static KNOWN_BAD: OnceLock<RwLock<Vec<(String, String)>>> = OnceLock::new();
+    KNOWN_BAD.get_or_init(|| {
+        RwLock::new(
+            BUILTIN
+                .iter()
+                .map(|(hash, name)| (hash.to_string(), name.to_string()))
+                .collect(),
+        )
+    })
+}
+
+/// Replaces the known-bad list (after an update, or a cached file was loaded).
+pub fn install_signatures(entries: Vec<(String, String)>) {
+    if let Ok(mut list) = known_bad().write() {
+        *list = entries;
+    }
+}
+
+/// How many known-bad entries are loaded right now.
+pub fn signature_count() -> usize {
+    known_bad().read().map(|list| list.len()).unwrap_or(0)
+}
 
 /// Files bigger than this are not read (the test signatures are tiny).
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -83,10 +115,12 @@ pub fn signature(data: &[u8]) -> Option<String> {
         return Some("EICAR-Test-File".to_string());
     }
     let digest = sha256_hex(data);
-    KNOWN_BAD
+    known_bad()
+        .read()
+        .ok()?
         .iter()
         .find(|(hash, _)| *hash == digest)
-        .map(|(_, name)| (*name).to_string())
+        .map(|(_, name)| name.clone())
 }
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -98,6 +132,103 @@ fn sha256_hex(data: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// A definition file: a version, a date and the known-bad entries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignatureBundle {
+    pub version: String,
+    pub updated: String,
+    pub entries: Vec<(String, String)>,
+}
+
+impl SignatureBundle {
+    /// Reads the JSON definition format:
+    /// `{ "version": "...", "updated": "...", "signatures": [{ "sha256": "...", "name": "..." }] }`
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("invalid definition file: {e}"))?;
+        let version = value["version"]
+            .as_str()
+            .ok_or("the definition file has no version")?
+            .to_string();
+        let updated = value["updated"].as_str().unwrap_or("Unknown").to_string();
+        let items = value["signatures"]
+            .as_array()
+            .ok_or("the definition file has no signature list")?;
+        let mut entries = Vec::with_capacity(items.len());
+        for item in items {
+            let hash = item["sha256"].as_str().unwrap_or("").to_ascii_lowercase();
+            let name = item["name"].as_str().unwrap_or("Unknown threat");
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("invalid SHA-256 for {name}"));
+            }
+            entries.push((hash, name.to_string()));
+        }
+        if entries.is_empty() {
+            return Err("the definition file has no signatures".into());
+        }
+        Ok(Self {
+            version,
+            updated,
+            entries,
+        })
+    }
+
+    pub fn to_json(&self) -> String {
+        let signatures: Vec<serde_json::Value> = self
+            .entries
+            .iter()
+            .map(|(hash, name)| serde_json::json!({ "sha256": hash, "name": name }))
+            .collect();
+        let value = serde_json::json!({
+            "version": self.version,
+            "updated": self.updated,
+            "signatures": signatures,
+        });
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    }
+
+    /// Downloads and parses the definition file.
+    pub fn fetch(url: &str) -> Result<Self, String> {
+        let response = ureq::get(url)
+            .timeout(Duration::from_secs(20))
+            .call()
+            .map_err(|e| format!("could not download definitions: {e}"))?;
+        let text = response
+            .into_string()
+            .map_err(|e| format!("could not read definitions: {e}"))?;
+        Self::parse(&text)
+    }
+}
+
+/// Per-user folder where the downloaded definitions are cached.
+pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        return Some(PathBuf::from(dir).join("SparkPC").join("Antivirus"));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return Some(PathBuf::from(home).join("Library/Application Support/SparkPC"));
+    }
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME") {
+        return Some(PathBuf::from(dir).join("sparkpc"));
+    }
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/sparkpc"))
+}
+
+/// The definition file downloaded by an earlier run, if it is still readable.
+pub fn load_cached() -> Option<SignatureBundle> {
+    let text = fs::read_to_string(data_dir()?.join("signatures.json")).ok()?;
+    SignatureBundle::parse(&text).ok()
+}
+
+pub fn save_cached(bundle: &SignatureBundle) -> Result<(), String> {
+    let dir = data_dir().ok_or("no data folder for this user")?;
+    fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    fs::write(dir.join("signatures.json"), bundle.to_json())
+        .map_err(|e| format!("could not save definitions: {e}"))
 }
 
 #[cfg(test)]
@@ -118,7 +249,49 @@ mod tests {
     #[test]
     fn the_eicar_hash_is_detected_without_the_string() {
         let digest = sha256_hex(EICAR);
-        assert_eq!(digest, KNOWN_BAD[0].0);
+        assert_eq!(digest, BUILTIN[0].0);
+    }
+
+    #[test]
+    fn bundles_round_trip() {
+        let bundle = SignatureBundle {
+            version: "2026121700".into(),
+            updated: "2026-12-17".into(),
+            entries: vec![("ab".repeat(32), "Test-Threat".into())],
+        };
+        let parsed = SignatureBundle::parse(&bundle.to_json()).unwrap();
+        assert_eq!(parsed, bundle);
+    }
+
+    #[test]
+    fn broken_bundles_are_rejected() {
+        assert!(SignatureBundle::parse("not json").is_err());
+        assert!(SignatureBundle::parse(r#"{"version":"1","signatures":[]}"#).is_err());
+        assert!(SignatureBundle::parse(
+            r#"{"version":"1","signatures":[{"sha256":"xyz","name":"bad"}]}"#
+        )
+        .is_err());
+        assert!(SignatureBundle::parse(
+            r#"{"signatures":[{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"x"}]}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn installed_signatures_are_used_by_the_engine() {
+        let data = b"a file the built-in list does not know";
+        let hash = sha256_hex(data);
+        assert_eq!(signature(data), None);
+        install_signatures(vec![(hash, "Test-Threat".into())]);
+        assert_eq!(signature(data).as_deref(), Some("Test-Threat"));
+        // Put the built-in list back for the other tests.
+        install_signatures(
+            BUILTIN
+                .iter()
+                .map(|(hash, name)| (hash.to_string(), name.to_string()))
+                .collect(),
+        );
+        assert_eq!(signature(data), None);
     }
 
     #[test]

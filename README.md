@@ -47,6 +47,8 @@ its shields and their state.
 - **A real file engine** &mdash; scans read actual files (the selected folder for a custom
   scan, your home folder otherwise) in the background and flag the EICAR test file and
   known-bad SHA-256 hashes. No heuristics, no definitions: it is not a full antivirus.
+- **Real definition updates** &mdash; "Check for updates" downloads `signatures.json` from
+  this repository over HTTPS, installs the new hashes and caches them for the next run.
 - **Full Scan** &mdash; sweeps every area the scanner knows about.
 - **Custom Scan** &mdash; pick exactly the folders and drives you want.
 - **Scan history** &mdash; what ran, when, and what it found.
@@ -140,9 +142,10 @@ Useful flags:
 
 ## Private by design
 
-- No account, no ads, no telemetry &mdash; the app makes no network calls.
+- No account, no ads, no telemetry &mdash; the only network call is the definition update
+  you ask for, fetched over HTTPS from this repository.
 - No image assets: the icon, the brand mark and every glyph are drawn in code.
-- Everything lives in the local process &mdash; nothing is uploaded anywhere.
+- Everything else lives in the local process &mdash; nothing is uploaded anywhere.
 
 ## What this is (and isn't)
 

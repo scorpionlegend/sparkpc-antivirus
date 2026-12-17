@@ -154,7 +154,7 @@ impl AegisApp {
                 if let Some(progress) = self.defs_check {
                     theme::progress(ui, &p, progress, p.green, 6.0);
                 } else if theme::ghost_button(ui, &p, "Check for updates").clicked() {
-                    self.defs_check = Some(0.0);
+                    self.check_definitions();
                 }
             });
             theme::card(&mut columns[1], &p, |ui| {
@@ -1830,8 +1830,8 @@ impl AegisApp {
             theme::divider(ui, &p);
             theme::toggle_row(ui, &p, "Update automatically", "Keep definitions current without asking", &mut self.settings.auto_update);
         });
-        if check_now && self.defs_check.is_none() {
-            self.defs_check = Some(0.0);
+        if check_now {
+            self.check_definitions();
         }
 
         ui.add_space(14.0);
