@@ -1,6 +1,6 @@
 [package]
 name = "sparkpc-antivirus"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "SparkPC - Antivirus: a desktop antivirus utility rebuilt in Rust with egui"
 license = "MIT"

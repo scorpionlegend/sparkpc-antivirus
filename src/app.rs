@@ -222,6 +222,7 @@ impl AegisApp {
                     file: "setup_installer.exe".into(),
                     path: "C:\\Users\\Public\\Downloads\\setup_installer.exe".into(),
                     date: "Yesterday, 18:42".into(),
+                    stored: None,
                 },
                 QuarantineItem {
                     id: 2,
@@ -229,6 +230,7 @@ impl AegisApp {
                     file: "fc.exe".into(),
                     path: "C:\\Program Files (x86)\\FreeConverter\\fc.exe".into(),
                     date: "2 December, 09:15".into(),
+                    stored: None,
                 },
             ],
             next_quarantine_id: 3,
@@ -721,23 +723,36 @@ impl AegisApp {
     }
 
     pub fn resolve(&mut self, finding_id: u32) {
-        let mut quarantine: Option<(String, String)> = None;
+        let mut threat: Option<(String, String)> = None;
         if let Some(scan) = &mut self.scan {
             if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
-                f.resolved = true;
                 if f.severity == Severity::Threat {
-                    quarantine = Some((f.title.clone(), f.detail.clone()));
+                    threat = Some((f.title.clone(), f.detail.clone()));
+                } else {
+                    f.resolved = true;
                 }
             }
         }
-        if let Some((title, path)) = quarantine {
-            self.add_quarantine(&title, &path);
-            self.notify(
-                "Threat quarantined",
-                &format!("{title} was moved to Quarantine."),
-                Severity::Info,
-                true,
-            );
+        let Some((title, path)) = threat else {
+            return;
+        };
+        match self.add_quarantine(&title, &path) {
+            Ok(()) => {
+                if let Some(scan) = &mut self.scan {
+                    if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
+                        f.resolved = true;
+                    }
+                }
+                self.notify(
+                    "Threat quarantined",
+                    &format!("{title} was moved to Quarantine."),
+                    Severity::Info,
+                    true,
+                );
+            }
+            Err(error) => {
+                self.notify("Could not quarantine the threat", &error, Severity::Warning, true);
+            }
         }
     }
 
@@ -763,27 +778,46 @@ impl AegisApp {
         if items.is_empty() {
             return;
         }
+        let mut done: Vec<u32> = Vec::new();
+        let mut threats = 0;
+        let mut failed = 0;
+        for (id, title, path, threat) in &items {
+            if *threat {
+                match self.add_quarantine(title, path) {
+                    Ok(()) => {
+                        threats += 1;
+                        done.push(*id);
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        self.notify("Could not quarantine a threat", &error, Severity::Warning, true);
+                    }
+                }
+            } else {
+                done.push(*id);
+            }
+        }
         if let Some(scan) = &mut self.scan {
             for f in &mut scan.findings {
-                f.resolved = true;
+                if done.contains(&f.id) {
+                    f.resolved = true;
+                }
             }
         }
-        let mut threats = 0;
-        for (_, title, path, threat) in &items {
-            if *threat {
-                threats += 1;
-                self.add_quarantine(title, path);
-            }
-        }
-        let total = items.len();
+        let total = done.len();
         self.notify(
             "Issues resolved",
             &format!(
-                "{} issue(s) fixed{}{}.",
+                "{} issue(s) fixed{}{}{}.",
                 total,
                 if threats > 0 { ", " } else { "" },
                 if threats > 0 {
                     format!("{threats} threat(s) moved to Quarantine")
+                } else {
+                    String::new()
+                },
+                if failed > 0 {
+                    format!(", {failed} could not be quarantined")
                 } else {
                     String::new()
                 }
@@ -808,31 +842,43 @@ impl AegisApp {
         if threats.is_empty() {
             return;
         }
-        let n = threats.len();
+        let mut done: Vec<u32> = Vec::new();
+        for (id, title, path) in &threats {
+            match self.add_quarantine(title, path) {
+                Ok(()) => done.push(*id),
+                Err(error) => {
+                    self.notify("Could not quarantine a threat", &error, Severity::Warning, true);
+                }
+            }
+        }
         if let Some(scan) = &mut self.scan {
             for f in &mut scan.findings {
-                if threats.iter().any(|(id, _, _)| *id == f.id) {
+                if done.contains(&f.id) {
                     f.resolved = true;
                 }
             }
         }
-        for (_, title, path) in &threats {
-            self.add_quarantine(title, path);
-        }
         self.notify(
             "Threats quarantined",
-            &format!("{n} threat(s) were moved to Quarantine."),
+            &format!("{} threat(s) were moved to Quarantine.", done.len()),
             Severity::Info,
             true,
         );
     }
 
-    fn add_quarantine(&mut self, threat: &str, path: &str) {
-        let name = path
-            .rsplit('\\')
-            .next()
-            .unwrap_or(path)
-            .to_string();
+    /// Records a threat in Quarantine, moving the file there when it exists.
+    fn add_quarantine(&mut self, threat: &str, path: &str) -> Result<(), String> {
+        let source = std::path::Path::new(path);
+        let stored = if source.is_file() {
+            let dir = engine::quarantine_dir().ok_or("no data folder for this user")?;
+            Some(engine::quarantine_file(source, &dir, self.next_quarantine_id)?)
+        } else {
+            None
+        };
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string());
         self.quarantine.insert(
             0,
             QuarantineItem {
@@ -841,33 +887,54 @@ impl AegisApp {
                 file: name,
                 path: path.to_string(),
                 date: "Just now".to_string(),
+                stored,
             },
         );
         self.next_quarantine_id += 1;
+        Ok(())
     }
 
     pub fn restore_quarantine(&mut self, id: u32) {
-        if let Some(pos) = self.quarantine.iter().position(|q| q.id == id) {
-            let item = self.quarantine.remove(pos);
-            self.notify(
-                "File restored",
-                &format!("{} was restored to its original folder.", item.file),
-                Severity::Warning,
-                true,
-            );
+        let Some(pos) = self.quarantine.iter().position(|q| q.id == id) else {
+            return;
+        };
+        let stored = self.quarantine[pos].stored.clone();
+        let original = PathBuf::from(&self.quarantine[pos].path);
+        let file = self.quarantine[pos].file.clone();
+        if let Some(stored) = &stored {
+            if let Err(error) = engine::restore_file(stored, &original) {
+                self.notify("Could not restore the file", &error, Severity::Warning, true);
+                return;
+            }
         }
+        self.quarantine.remove(pos);
+        self.notify(
+            "File restored",
+            &format!("{file} was restored to its original folder."),
+            Severity::Info,
+            true,
+        );
     }
 
     pub fn delete_quarantine(&mut self, id: u32) {
-        if let Some(pos) = self.quarantine.iter().position(|q| q.id == id) {
-            let item = self.quarantine.remove(pos);
-            self.notify(
-                "File deleted",
-                &format!("{} was deleted permanently.", item.file),
-                Severity::Info,
-                true,
-            );
+        let Some(pos) = self.quarantine.iter().position(|q| q.id == id) else {
+            return;
+        };
+        let stored = self.quarantine[pos].stored.clone();
+        let file = self.quarantine[pos].file.clone();
+        if let Some(stored) = &stored {
+            if let Err(error) = engine::delete_held_file(stored) {
+                self.notify("Could not delete the file", &error, Severity::Warning, true);
+                return;
+            }
         }
+        self.quarantine.remove(pos);
+        self.notify(
+            "File deleted",
+            &format!("{file} was deleted permanently."),
+            Severity::Info,
+            true,
+        );
     }
 
     // ------------------------------------------------------------------ chrome
@@ -1615,6 +1682,49 @@ mod tests {
         });
         app.resolve(999);
         assert_eq!(app.quarantine.len(), before + 1);
+    }
+
+    #[test]
+    fn resolving_a_real_threat_moves_the_file_to_quarantine() {
+        let dir = std::env::temp_dir().join(format!("sparkpc-app-quarantine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.bin");
+        std::fs::write(&file, b"pretend malware").unwrap();
+
+        let mut app = AegisApp::new(None);
+        app.start_scan(ScanKind::Smart);
+        app.scan.as_mut().unwrap().findings.push(Finding {
+            id: 500,
+            stage: 0,
+            severity: Severity::Threat,
+            title: "Test-Threat".into(),
+            detail: file.display().to_string(),
+            resolved: false,
+        });
+        app.resolve(500);
+        assert!(!file.exists(), "the file should have been moved away");
+        let item = app
+            .quarantine
+            .iter()
+            .find(|q| q.threat == "Test-Threat")
+            .unwrap();
+        assert!(item.stored.as_ref().unwrap().exists());
+        // The finding counts as resolved only because the file was held.
+        assert!(app
+            .scan
+            .as_ref()
+            .unwrap()
+            .findings
+            .iter()
+            .find(|f| f.id == 500)
+            .unwrap()
+            .resolved);
+
+        // Deleting it from Quarantine removes it for good.
+        let id = item.id;
+        app.delete_quarantine(id);
+        assert!(!app.quarantine.iter().any(|q| q.id == id));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

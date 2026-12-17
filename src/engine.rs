@@ -231,6 +231,48 @@ pub fn save_cached(bundle: &SignatureBundle) -> Result<(), String> {
         .map_err(|e| format!("could not save definitions: {e}"))
 }
 
+/// Folder where held files are kept.
+pub fn quarantine_dir() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join("quarantine"))
+}
+
+/// Moves `source` into the quarantine folder `dir`. Returns where it is kept.
+pub fn quarantine_file(source: &Path, dir: &Path, id: u32) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let name = source
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    // The extra extension makes the held file inert.
+    let stored = dir.join(format!("{id:04}-{name}.quarantine"));
+    move_file(source, &stored).map_err(|e| format!("could not move {}: {e}", source.display()))?;
+    Ok(stored)
+}
+
+/// Puts a held file back at its original path.
+pub fn restore_file(stored: &Path, original: &Path) -> Result<(), String> {
+    if let Some(parent) = original.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    move_file(stored, original).map_err(|e| format!("could not restore {}: {e}", original.display()))
+}
+
+/// Deletes a held file for good.
+pub fn delete_held_file(stored: &Path) -> Result<(), String> {
+    fs::remove_file(stored).map_err(|e| format!("could not delete {}: {e}", stored.display()))
+}
+
+/// Rename, falling back to copy + delete when the two paths are on different drives.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            fs::copy(from, to)?;
+            fs::remove_file(from)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +340,32 @@ mod tests {
     fn clean_data_is_not_flagged() {
         assert_eq!(signature(b"hello, this is a normal file"), None);
         assert_eq!(signature(b""), None);
+    }
+
+    #[test]
+    fn quarantined_files_can_be_restored_or_deleted() {
+        let base = std::env::temp_dir().join(format!("sparkpc-quarantine-{}", std::process::id()));
+        let source_dir = base.join("source");
+        let held_dir = base.join("held");
+        fs::create_dir_all(&source_dir).unwrap();
+        let source = source_dir.join("sample.bin");
+        fs::write(&source, b"not really malware").unwrap();
+
+        // Hold the file, then put it back.
+        let stored = quarantine_file(&source, &held_dir, 7).unwrap();
+        assert!(!source.exists());
+        assert!(stored.exists());
+        assert_eq!(fs::read(&stored).unwrap(), b"not really malware");
+        restore_file(&stored, &source).unwrap();
+        assert!(source.exists());
+        assert!(!stored.exists());
+
+        // Hold it again and delete it for good.
+        let stored = quarantine_file(&source, &held_dir, 8).unwrap();
+        delete_held_file(&stored).unwrap();
+        assert!(!stored.exists());
+        assert!(!source.exists());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

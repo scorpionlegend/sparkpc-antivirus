@@ -76,7 +76,8 @@ its shields and their state.
 
 ### Deal with what was found
 
-- **Quarantine** &mdash; restore or delete held files.
+- **Quarantine** &mdash; resolving a threat really moves the file into a held folder;
+  restore it or delete it for good from the Quarantine page.
 - **Notifications** &mdash; findings, updates and reminders in one place.
 
 ### Make it yours

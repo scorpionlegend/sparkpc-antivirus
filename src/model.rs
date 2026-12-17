@@ -620,6 +620,8 @@ pub struct QuarantineItem {
     pub file: String,
     pub path: String,
     pub date: String,
+    /// Where the file is actually held, when it was moved into quarantine.
+    pub stored: Option<std::path::PathBuf>,
 }
 
 pub struct NotificationItem {
