@@ -11,6 +11,9 @@ mod engine;
 mod icon_raster;
 mod model;
 mod pages;
+// The startup module is only exercised by the real app, not the tests.
+#[cfg_attr(test, allow(dead_code))]
+mod startup;
 mod theme;
 mod update;
 

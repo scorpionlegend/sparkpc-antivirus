@@ -1481,6 +1481,67 @@ impl AegisApp {
         }
 
         ui.add_space(14.0);
+        theme::section(ui, &p, "Startup apps");
+        theme::card(ui, &p, |ui| {
+            ui.label(
+                RichText::new(
+                    "Programs that open when you sign in. Turning one off is reversible.",
+                )
+                .size(11.0)
+                .color(p.muted),
+            );
+            if self.startup.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Nothing starts with this PC.")
+                        .size(11.5)
+                        .color(p.faint),
+                );
+            }
+            let mut changes: Vec<(usize, bool)> = Vec::new();
+            for (i, entry) in self.startup.iter().enumerate() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(&entry.name)
+                                .size(12.5)
+                                .strong()
+                                .color(if entry.enabled { p.text } else { p.muted }),
+                        )
+                        .on_hover_text(&entry.location);
+                        let mut command = entry.command.replace('\n', " ").replace('\r', " ");
+                        if command.chars().count() > 90 {
+                            command = command.chars().take(87).collect::<String>() + "...";
+                        }
+                        ui.label(RichText::new(command).size(10.0).color(p.faint));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut on = entry.enabled;
+                        if ui.add(egui::Checkbox::without_text(&mut on)).changed() {
+                            changes.push((i, on));
+                        }
+                    });
+                });
+                if i + 1 < self.startup.len() {
+                    theme::divider(ui, &p);
+                }
+            }
+            for (i, on) in changes {
+                let result = self.startup[i].set_enabled(on);
+                match result {
+                    Ok(()) => self.refresh_startup(),
+                    Err(error) => self.notify(
+                        "Could not change the startup item",
+                        &error,
+                        Severity::Warning,
+                        true,
+                    ),
+                }
+            }
+        });
+
+        ui.add_space(14.0);
         ui.columns(2, |cols| {
             theme::card(&mut cols[0], &p, |ui| {
                 ui.horizontal(|ui| {

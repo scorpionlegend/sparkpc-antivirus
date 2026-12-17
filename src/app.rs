@@ -14,6 +14,7 @@ use crate::model::*;
 use crate::theme::{self, Icon, Palette};
 
 use crate::engine::{self, EngineEvent};
+use crate::startup;
 use crate::update;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,6 +163,8 @@ pub struct AegisApp {
     pub cleaning: Option<f32>,
     pub software: Vec<SoftwareItem>,
     pub drivers: Vec<DriverItem>,
+    /// The user's real startup entries.
+    pub startup: Vec<startup::StartupEntry>,
 
     pub defs_version: String,
     pub defs_updated: String,
@@ -244,6 +247,7 @@ impl AegisApp {
             cleaning: None,
             software: default_software(),
             drivers: default_drivers(),
+            startup: load_startup(),
             defs_version: "26121600".into(),
             defs_updated: "Today, 09:14".into(),
             defs_check: None,
@@ -657,6 +661,11 @@ impl AegisApp {
         }
     }
 
+    /// Re-reads the startup entries after one was turned on or off.
+    pub fn refresh_startup(&mut self) {
+        self.startup = load_startup();
+    }
+
     /// Starts a real definition update: the signature file is fetched on a
     /// background thread and applied in `tick` when it arrives.
     pub fn check_definitions(&mut self) {
@@ -778,7 +787,10 @@ impl AegisApp {
                 push(5, Severity::Warning, FindingAction::None, "9 tracking cookies", "Used to follow you between sites", &mut out);
             }
             ScanKind::Full => {
-                push(1, Severity::Warning, FindingAction::None, "2 startup items slow the boot", "MediaShare Helper, Updater Tray", &mut out);
+                let startup_on = self.startup.iter().filter(|e| e.enabled).count();
+                if startup_on > 0 {
+                    push(1, Severity::Warning, FindingAction::None, &format!("{startup_on} startup item(s) run at sign-in"), "Manage them on the Performance page", &mut out);
+                }
                 if junk_mb > 0 {
                     push(2, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Old installers, logs and cache", &mut out);
                 }
@@ -1673,6 +1685,18 @@ fn home_dir() -> Option<PathBuf> {
 
 fn default_scan_folder() -> String {
     home_dir().map(|p| p.display().to_string()).unwrap_or_default()
+}
+
+/// The user's startup entries (empty in tests so they never touch the machine).
+fn load_startup() -> Vec<startup::StartupEntry> {
+    #[cfg(test)]
+    {
+        Vec::new()
+    }
+    #[cfg(not(test))]
+    {
+        startup::entries()
+    }
 }
 
 #[cfg(test)]
