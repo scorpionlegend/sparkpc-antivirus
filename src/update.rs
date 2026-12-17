@@ -226,11 +226,14 @@ pub fn install_and_restart(new_exe: &Path) -> Result<(), String> {
 }
 
 /// Starts the downloaded installer, which takes over the update.
+/// Passive mode: just the progress dialog after the UAC prompt, no wizard.
 #[cfg(windows)]
 pub fn launch_installer(path: &Path) -> Result<(), String> {
     std::process::Command::new("msiexec")
         .arg("/i")
         .arg(path)
+        .arg("/passive")
+        .arg("/norestart")
         .spawn()
         .map_err(|e| format!("could not start the installer: {e}"))?;
     Ok(())
