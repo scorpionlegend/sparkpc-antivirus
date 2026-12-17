@@ -24,6 +24,8 @@ use std::sync::Arc;
 use app::{AegisApp, Page, Shot};
 
 fn main() -> eframe::Result<()> {
+    // Drop the previous executable left behind by an in-place update.
+    update::clean_previous_version();
     let mut args = std::env::args().skip(1);
     let mut screenshot: Option<PathBuf> = None;
     let mut start_page: Option<Page> = None;

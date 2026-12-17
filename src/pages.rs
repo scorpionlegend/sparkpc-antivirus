@@ -1818,7 +1818,7 @@ impl AegisApp {
         let mut theme_changed = false;
         let mut check_now = false;
         let mut check_app = false;
-        let mut open_update = false;
+        let mut start_download = false;
 
         theme::section(ui, &p, "General");
         theme::card(ui, &p, |ui| {
@@ -1920,8 +1920,10 @@ impl AegisApp {
                     }
                     if let Some(tag) = &self.app_latest {
                         if crate::update::is_newer(tag, env!("CARGO_PKG_VERSION")) {
-                            if theme::ghost_button(ui, &p, "Get the update").clicked() {
-                                open_update = true;
+                            if self.app_download.is_some() {
+                                ui.label(RichText::new("Downloading…").size(11.0).color(p.blue));
+                            } else if theme::ghost_button(ui, &p, "Get the update").clicked() {
+                                start_download = true;
                             }
                             theme::pill(ui, &p, &format!("v{tag} available"), p.amber, p.amber_soft);
                         } else {
@@ -1930,6 +1932,16 @@ impl AegisApp {
                     }
                 });
             });
+            if let Some(progress) = &self.app_download_progress {
+                ui.add_space(8.0);
+                theme::progress(
+                    ui,
+                    &p,
+                    progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0,
+                    p.green,
+                    5.0,
+                );
+            }
         });
         if check_now {
             self.check_definitions();
@@ -1937,9 +1949,8 @@ impl AegisApp {
         if check_app {
             self.check_app_update();
         }
-        if open_update {
-            ui.ctx()
-                .open_url(egui::OpenUrl::new_tab(crate::update::RELEASE_PAGE));
+        if start_download {
+            self.start_app_download();
         }
 
         ui.add_space(14.0);

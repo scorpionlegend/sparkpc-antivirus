@@ -1,17 +1,49 @@
-//! Checking GitHub for a newer release of the app itself.
+//! Checking GitHub for a newer release of the app, downloading it and
+//! installing it in place.
 
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 /// The GitHub API entry for the newest published release.
 pub const RELEASE_API: &str =
     "https://api.github.com/repos/scorpionlegend/sparkpc-antivirus/releases/latest";
 
-/// Where a person can download the newest release.
-pub const RELEASE_PAGE: &str =
-    "https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest";
+/// One file attached to a release.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+}
 
-/// The tag of the newest release, e.g. "0.6.0" (the "v" is stripped).
-pub fn fetch_latest_tag() -> Result<String, String> {
+/// The newest release: its tag and its files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Release {
+    pub tag: String,
+    pub assets: Vec<Asset>,
+}
+
+impl Release {
+    /// The file this platform should install.
+    pub fn platform_asset(&self) -> Option<&Asset> {
+        pick_asset(&self.assets, std::env::consts::OS)
+    }
+}
+
+/// The asset matching an OS name ("windows", "linux", "macos").
+pub fn pick_asset<'a>(assets: &'a [Asset], os: &str) -> Option<&'a Asset> {
+    let suffix = match os {
+        "windows" => "windows-x64.exe",
+        "linux" => "linux-x64.tar.gz",
+        "macos" => "macos.tar.gz",
+        _ => return None,
+    };
+    assets.iter().find(|asset| asset.name.ends_with(suffix))
+}
+
+/// Asks GitHub for the newest release.
+pub fn fetch_latest() -> Result<Release, String> {
     let response = ureq::get(RELEASE_API)
         .timeout(Duration::from_secs(20))
         .call()
@@ -21,10 +53,25 @@ pub fn fetch_latest_tag() -> Result<String, String> {
         .map_err(|e| format!("could not read the response: {e}"))?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("unexpected response: {e}"))?;
-    value["tag_name"]
+    let tag = value["tag_name"]
         .as_str()
         .map(|tag| tag.trim_start_matches('v').to_string())
-        .ok_or_else(|| "the release has no tag".to_string())
+        .ok_or_else(|| "the release has no tag".to_string())?;
+    let assets = value["assets"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some(Asset {
+                        name: item["name"].as_str()?.to_string(),
+                        url: item["browser_download_url"].as_str()?.to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Release { tag, assets })
 }
 
 /// Whether `tag` (x.y.z) is newer than `current`.
@@ -38,6 +85,107 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
         )
     }
     parse(tag) > parse(current)
+}
+
+/// Downloads the package of the newest release for this platform.
+/// `progress` goes from 0 to 100 while it runs.
+pub fn download_platform_update(progress: &AtomicU32) -> Result<PathBuf, String> {
+    let release = fetch_latest()?;
+    let asset = release
+        .platform_asset()
+        .ok_or("the newest release has no package for this platform")?;
+    let dest = download_path(&asset.name)?;
+    download(&asset.url, &dest, progress)?;
+    Ok(dest)
+}
+
+/// Where the package is saved: next to the running executable on Windows (so
+/// it can be swapped in), the Downloads folder elsewhere.
+#[cfg(windows)]
+fn download_path(name: &str) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("could not locate the app: {e}"))?;
+    let dir = exe.parent().ok_or("the app has no folder")?;
+    Ok(dir.join(format!("{name}.update")))
+}
+
+#[cfg(not(windows))]
+fn download_path(name: &str) -> Result<PathBuf, String> {
+    let dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .map(|home| home.join("Downloads"))
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    Ok(dir.join(name))
+}
+
+fn download(url: &str, dest: &Path, progress: &AtomicU32) -> Result<(), String> {
+    let response = ureq::get(url)
+        .timeout(Duration::from_secs(120))
+        .call()
+        .map_err(|e| format!("could not download the update: {e}"))?;
+    let total: u64 = response
+        .header("Content-Length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut reader = response.into_reader();
+    let mut file = std::fs::File::create(dest)
+        .map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut done = 0u64;
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|e| format!("download failed: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+        done += read as u64;
+        if total > 0 {
+            progress.store(((done * 100 / total).min(99)) as u32, Ordering::Relaxed);
+        }
+    }
+    progress.store(100, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Replaces the running executable with `new_exe` and launches it again.
+/// The caller must close the app right after this returns `Ok`.
+///
+/// Windows lets a running exe be renamed, so the swap goes: rename the
+/// current one to `.old`, put the new one in its place, start it.
+#[cfg(windows)]
+pub fn install_and_restart(new_exe: &Path) -> Result<(), String> {
+    let current =
+        std::env::current_exe().map_err(|e| format!("could not locate the app: {e}"))?;
+    let old = current.with_extension("old");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(&current, &old)
+        .map_err(|e| format!("could not replace {}: {e}", current.display()))?;
+    if let Err(error) = std::fs::rename(new_exe, &current) {
+        let _ = std::fs::rename(&old, &current);
+        return Err(format!("could not install the update: {error}"));
+    }
+    std::process::Command::new(&current)
+        .spawn()
+        .map_err(|e| format!("installed, but could not restart: {e}"))?;
+    Ok(())
+}
+
+/// In-place updates are only wired up for Windows so far; elsewhere the
+/// package is downloaded for the user to install.
+#[cfg(not(windows))]
+pub fn install_and_restart(_new_exe: &Path) -> Result<(), String> {
+    Err("in-place updates are only supported on Windows".into())
+}
+
+/// Removes the previous executable left behind by an update, if any.
+pub fn clean_previous_version() {
+    if let Ok(current) = std::env::current_exe() {
+        let _ = std::fs::remove_file(current.with_extension("old"));
+    }
 }
 
 #[cfg(test)]
@@ -54,9 +202,40 @@ mod tests {
     }
 
     #[test]
+    fn the_right_package_is_picked_per_platform() {
+        let asset = |name: &str| Asset {
+            name: name.into(),
+            url: format!("https://example.com/{name}"),
+        };
+        let assets = vec![
+            asset("SparkPC-Antivirus-windows-x64.exe"),
+            asset("SparkPC-Antivirus-windows-x64-setup.exe"),
+            asset("SparkPC-Antivirus-windows-x64.msi"),
+            asset("SparkPC-Antivirus-macos.dmg"),
+            asset("SparkPC-Antivirus-macos.tar.gz"),
+            asset("SparkPC-Antivirus-linux-x64.tar.gz"),
+            asset("SparkPC-Antivirus-linux-x64.deb"),
+        ];
+        assert_eq!(
+            pick_asset(&assets, "windows").unwrap().name,
+            "SparkPC-Antivirus-windows-x64.exe"
+        );
+        assert_eq!(
+            pick_asset(&assets, "macos").unwrap().name,
+            "SparkPC-Antivirus-macos.tar.gz"
+        );
+        assert_eq!(
+            pick_asset(&assets, "linux").unwrap().name,
+            "SparkPC-Antivirus-linux-x64.tar.gz"
+        );
+        assert_eq!(pick_asset(&assets, "plan9"), None);
+    }
+
+    #[test]
     #[ignore]
-    fn fetch_the_latest_release() {
-        let tag = fetch_latest_tag().unwrap();
-        println!("latest tag: {tag}");
+    fn the_release_lists_our_packages() {
+        let release = fetch_latest().unwrap();
+        println!("tag {}: {:?}", release.tag, release.platform_asset().map(|a| &a.name));
+        assert!(release.platform_asset().is_some());
     }
 }

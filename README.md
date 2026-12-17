@@ -50,6 +50,9 @@ its shields and their state.
   known-bad SHA-256 hashes. No heuristics, no definitions: it is not a full antivirus.
 - **Real definition updates** &mdash; "Check for updates" downloads `signatures.json` from
   this repository over HTTPS, installs the new hashes and caches them for the next run.
+- **In-app app updates** &mdash; the update card finds the newest release, downloads it with
+  a progress bar and swaps it in place: on Windows the app restarts into the new build,
+  elsewhere the package lands in your Downloads folder.
 - **Full Scan** &mdash; sweeps every area the scanner knows about.
 - **Custom Scan** &mdash; pick exactly the folders and drives you want.
 - **Scan history** &mdash; what ran, when, and what it found.

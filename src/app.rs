@@ -1,7 +1,7 @@
 //! Application state, behaviour and the shared window chrome.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 
@@ -176,6 +176,10 @@ pub struct AegisApp {
     /// Result of the background release check, when one is running.
     pub app_update: Option<Receiver<Result<String, String>>>,
     pub app_latest: Option<String>,
+    /// Download of a new app package, when one is running.
+    pub app_download: Option<Receiver<Result<PathBuf, String>>>,
+    /// Download progress, 0..=100, shared with the download thread.
+    pub app_download_progress: Option<Arc<AtomicU32>>,
 
     pub settings: Settings,
     pub days_since_smart_scan: u32,
@@ -256,6 +260,8 @@ impl AegisApp {
             defs_error: None,
             app_update: None,
             app_latest: None,
+            app_download: None,
+            app_download_progress: None,
             settings: Settings {
                 notifications: true,
                 sounds: false,
@@ -514,6 +520,61 @@ impl AegisApp {
             }
         }
 
+        // App update download: install it (Windows) or point at the saved file.
+        let mut download_result: Option<Result<PathBuf, String>> = None;
+        if let Some(rx) = &self.app_download {
+            match rx.try_recv() {
+                Ok(result) => download_result = Some(result),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    download_result = Some(Err("the download stopped unexpectedly".into()))
+                }
+            }
+        }
+        if let Some(result) = download_result {
+            self.app_download = None;
+            self.app_download_progress = None;
+            match result {
+                Ok(path) => {
+                    #[cfg(windows)]
+                    {
+                        match update::install_and_restart(&path) {
+                            Ok(()) => {
+                                self.notify(
+                                    "Update installed",
+                                    "Restarting SparkPC with the new version…",
+                                    Severity::Info,
+                                    true,
+                                );
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            Err(error) => self.notify(
+                                "Could not install the update",
+                                &error,
+                                Severity::Warning,
+                                true,
+                            ),
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        self.notify(
+                            "Update downloaded",
+                            &format!(
+                                "Saved to {} - open it to install.",
+                                path.display()
+                            ),
+                            Severity::Info,
+                            true,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.notify("Update download failed", &error, Severity::Warning, true)
+                }
+            }
+        }
+
         // Junk cleaning animation.
         if let Some(p) = &mut self.cleaning {
             want_repaint = true;
@@ -686,9 +747,24 @@ impl AegisApp {
     pub fn check_app_update(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(update::fetch_latest_tag());
+            let _ = tx.send(update::fetch_latest().map(|release| release.tag));
         });
         self.app_update = Some(rx);
+    }
+
+    /// Downloads the newest release package in the background; `tick` installs
+    /// it when it arrives.
+    pub fn start_app_download(&mut self) {
+        if self.app_download.is_some() {
+            return;
+        }
+        let progress = Arc::new(AtomicU32::new(0));
+        self.app_download_progress = Some(progress.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::download_platform_update(&progress));
+        });
+        self.app_download = Some(rx);
     }
 
     pub fn start_scan(&mut self, kind: ScanKind) {
