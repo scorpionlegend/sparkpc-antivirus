@@ -54,6 +54,13 @@ jobs:
           light.exe -nologo -ext WixUIExtension -out "dist\SparkPC-Antivirus-windows-x64.msi" "dist\main.wixobj"
           Remove-Item dist\main.wixobj, dist\*.wixpdb
 
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            choco install nsis --no-progress -y
+            $env:Path += ";C:\Program Files (x86)\NSIS"
+          }
+          $ico = (Get-ChildItem target/release/build -Recurse -Filter sparkpc.ico | Select-Object -First 1).FullName
+          makensis.exe "/DEXE=$exe" "/DOUTFILE=$PWD\dist\SparkPC-Antivirus-windows-x64-setup.exe" "/DICON=$ico" "/DLICENSE=$PWD\packaging\windows\license.rtf" "/DVERSION=$version" packaging\windows\installer.nsi
+
       # --------------------------------------------------------------- macOS
       - name: Package (macOS)
         if: runner.os == 'macOS'

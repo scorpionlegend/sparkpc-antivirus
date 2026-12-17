@@ -95,7 +95,7 @@ Grab the app from the
 
 | Platform | Packages |
 |---|---|
-| Windows 10 / 11 (64-bit) | `SparkPC-Antivirus-windows-x64.exe` (portable) &middot; `SparkPC-Antivirus-windows-x64.msi` (installer) |
+| Windows 10 / 11 (64-bit) | `...-windows-x64.exe` (portable) &middot; `...-windows-x64-setup.exe` (installer) &middot; `...-windows-x64.msi` |
 | macOS | `SparkPC-Antivirus-macos.dmg` &middot; `SparkPC-Antivirus-macos.pkg` &middot; `SparkPC-Antivirus-macos.tar.gz` |
 | Debian / Ubuntu | `SparkPC-Antivirus-linux-x64.deb` |
 | Fedora / RHEL / openSUSE | `SparkPC-Antivirus-linux-x64.rpm` |
