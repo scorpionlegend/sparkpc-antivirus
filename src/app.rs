@@ -682,10 +682,8 @@ impl AegisApp {
     }
 
     /// Asks GitHub for the newest release of the app, in the background.
+    /// A new check replaces one that is still running.
     pub fn check_app_update(&mut self) {
-        if self.app_update.is_some() {
-            return;
-        }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(update::fetch_latest_tag());
