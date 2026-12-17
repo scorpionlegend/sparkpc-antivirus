@@ -14,7 +14,6 @@ use crate::model::*;
 use crate::theme::{self, Icon, Palette};
 
 use crate::engine::{self, EngineEvent};
-use crate::shortcuts;
 use crate::startup;
 use crate::update;
 
@@ -178,7 +177,7 @@ pub struct AegisApp {
     pub app_update: Option<Receiver<Result<String, String>>>,
     pub app_latest: Option<String>,
     /// Download of a new app package, when one is running.
-    pub app_download: Option<Receiver<Result<PathBuf, String>>>,
+    pub app_download: Option<Receiver<Result<update::UpdatePackage, String>>>,
     /// Download progress, 0..=100, shared with the download thread.
     pub app_download_progress: Option<Arc<AtomicU32>>,
 
@@ -523,7 +522,7 @@ impl AegisApp {
         }
 
         // App update download: install it (Windows) or point at the saved file.
-        let mut download_result: Option<Result<PathBuf, String>> = None;
+        let mut download_result: Option<Result<update::UpdatePackage, String>> = None;
         if let Some(rx) = &self.app_download {
             match rx.try_recv() {
                 Ok(result) => download_result = Some(result),
@@ -537,9 +536,8 @@ impl AegisApp {
             self.app_download = None;
             self.app_download_progress = None;
             match result {
-                Ok(path) => {
-                    #[cfg(windows)]
-                    {
+                Ok(package) => match package {
+                    update::UpdatePackage::Portable(path) => {
                         match update::install_and_restart(&path) {
                             Ok(()) => {
                                 self.notify(
@@ -558,19 +556,32 @@ impl AegisApp {
                             ),
                         }
                     }
-                    #[cfg(not(windows))]
-                    {
-                        self.notify(
-                            "Update downloaded",
-                            &format!(
-                                "Saved to {} - open it to install.",
-                                path.display()
+                    update::UpdatePackage::Installer(path) => {
+                        match update::launch_installer(&path) {
+                            Ok(()) => {
+                                self.notify(
+                                    "Installing the update",
+                                    "The installer is starting - SparkPC will close.",
+                                    Severity::Info,
+                                    true,
+                                );
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            Err(error) => self.notify(
+                                "Could not start the installer",
+                                &error,
+                                Severity::Warning,
+                                true,
                             ),
-                            Severity::Info,
-                            true,
-                        );
+                        }
                     }
-                }
+                    update::UpdatePackage::Saved(path) => self.notify(
+                        "Update downloaded",
+                        &format!("Saved to {} - open it to install.", path.display()),
+                        Severity::Info,
+                        true,
+                    ),
+                },
                 Err(error) => {
                     self.notify("Update download failed", &error, Severity::Warning, true)
                 }
@@ -1862,7 +1873,7 @@ fn load_broken_shortcuts() -> Vec<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        shortcuts::broken()
+        crate::shortcuts::broken()
     }
 }
 

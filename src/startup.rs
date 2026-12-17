@@ -240,7 +240,7 @@ mod windows {
         reg(&["delete", &format!("HKCU\\{key}"), "/v", value, "/f"]).map(|_| ())
     }
 
-    pub fn restore_run_value(key: &str, value: &str) -> Result<(), String> {
+    pub fn restore_run_value(_key: &str, value: &str) -> Result<(), String> {
         let mut backup = read_backup();
         let Some(pos) = backup.iter().position(|(_, v, _)| v == value) else {
             return Err(format!("{value} is not in the backup list"));

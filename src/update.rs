@@ -31,10 +31,12 @@ impl Release {
     }
 }
 
-/// The asset matching an OS name ("windows", "linux", "macos").
+/// The asset matching an OS name ("windows", "linux", "macos") or, for a
+/// Windows install in a protected folder, "windows-installer".
 pub fn pick_asset<'a>(assets: &'a [Asset], os: &str) -> Option<&'a Asset> {
     let suffix = match os {
         "windows" => "windows-x64.exe",
+        "windows-installer" => "windows-x64.msi",
         "linux" => "linux-x64.tar.gz",
         "macos" => "macos.tar.gz",
         _ => return None,
@@ -87,16 +89,65 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
     parse(tag) > parse(current)
 }
 
+/// What an update download produced.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UpdatePackage {
+    /// A new executable that can be swapped in and restarted into.
+    Portable(PathBuf),
+    /// An installer that was started; the app should close.
+    Installer(PathBuf),
+    /// A package saved for the user to install by hand.
+    Saved(PathBuf),
+}
+
 /// Downloads the package of the newest release for this platform.
 /// `progress` goes from 0 to 100 while it runs.
-pub fn download_platform_update(progress: &AtomicU32) -> Result<PathBuf, String> {
+pub fn download_platform_update(progress: &AtomicU32) -> Result<UpdatePackage, String> {
     let release = fetch_latest()?;
+    // An install in a protected folder (Program Files) cannot swap its exe:
+    // the installer is the update path there.
+    #[cfg(windows)]
+    {
+        if !exe_folder_writable() {
+            let asset = pick_asset(&release.assets, "windows-installer")
+                .ok_or("the newest release has no installer")?;
+            let dest = std::env::temp_dir().join(&asset.name);
+            download(&asset.url, &dest, progress)?;
+            return Ok(UpdatePackage::Installer(dest));
+        }
+    }
     let asset = release
         .platform_asset()
         .ok_or("the newest release has no package for this platform")?;
     let dest = download_path(&asset.name)?;
     download(&asset.url, &dest, progress)?;
-    Ok(dest)
+    #[cfg(windows)]
+    {
+        Ok(UpdatePackage::Portable(dest))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(UpdatePackage::Saved(dest))
+    }
+}
+
+/// Whether a file can be written next to the running executable.
+#[cfg(windows)]
+fn exe_folder_writable() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    let probe = dir.join(".sparkpc-write-test");
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Where the package is saved: next to the running executable on Windows (so
@@ -174,6 +225,22 @@ pub fn install_and_restart(new_exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts the downloaded installer, which takes over the update.
+#[cfg(windows)]
+pub fn launch_installer(path: &Path) -> Result<(), String> {
+    std::process::Command::new("msiexec")
+        .arg("/i")
+        .arg(path)
+        .spawn()
+        .map_err(|e| format!("could not start the installer: {e}"))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn launch_installer(_path: &Path) -> Result<(), String> {
+    Err("installers are only started on Windows".into())
+}
+
 /// In-place updates are only wired up for Windows so far; elsewhere the
 /// package is downloaded for the user to install.
 #[cfg(not(windows))]
@@ -228,7 +295,21 @@ mod tests {
             pick_asset(&assets, "linux").unwrap().name,
             "SparkPC-Antivirus-linux-x64.tar.gz"
         );
+        assert_eq!(
+            pick_asset(&assets, "windows-installer").unwrap().name,
+            "SparkPC-Antivirus-windows-x64.msi"
+        );
         assert_eq!(pick_asset(&assets, "plan9"), None);
+    }
+
+    #[test]
+    fn package_variants_are_distinct() {
+        let portable = UpdatePackage::Portable(PathBuf::from("a"));
+        let installer = UpdatePackage::Installer(PathBuf::from("b"));
+        let saved = UpdatePackage::Saved(PathBuf::from("c"));
+        assert_ne!(portable, installer);
+        assert_ne!(installer, saved);
+        assert_ne!(portable, saved);
     }
 
     #[test]
