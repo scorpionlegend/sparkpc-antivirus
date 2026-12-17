@@ -24,6 +24,13 @@
   <img src="https://img.shields.io/badge/Account-not_required-2a303b" alt="No account required">
 </p>
 
+> [!WARNING]
+> **SparkPC - Antivirus is not fully operational yet.** Some features are still
+> demonstrations rather than implementations that do what they promise: the registry and
+> cookie findings, the Software and Driver updaters, firewall rules and the privacy tools
+> (VPN, Webcam Shield, Password Protection, AntiTrack). The scanner is a small signature
+> engine, not a full antivirus - see [What this is (and isn't)](#what-this-is-and-isnt).
+
 ---
 
 ## A calmer antivirus, in one window

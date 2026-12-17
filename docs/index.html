@@ -60,6 +60,11 @@
   .nav-links { display: flex; gap: 24px; margin-left: auto; font-size: 15px; color: #3c465a; }
   .nav-links a:hover { color: var(--green-dark); }
 
+  /* ---- work-in-progress notice ---- */
+  .notice { background: #fff5d8; border-bottom: 1px solid #f1dfa6; color: #6d5417; font-size: 13.5px; }
+  .notice .wrap { padding: 9px 24px; }
+  .notice strong { color: #8a6710; }
+
   /* ---- hero ---- */
   .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; padding: 72px 0 56px; }
   .eyebrow { color: var(--green-dark); font-weight: 700; font-size: 12.5px; letter-spacing: .12em; margin: 0 0 14px; }
@@ -165,6 +170,12 @@
     <a class="btn btn-green" href="https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest">Download free</a>
   </div>
 </header>
+
+<div class="notice">
+  <div class="wrap">
+    <strong>Work in progress:</strong> SparkPC - Antivirus is not fully operational yet - some features are still demonstrations rather than working implementations (registry and cookie cleaning, the software and driver updaters, firewall rules, VPN, webcam shield and password protection). The scanner is a small signature engine, not a full antivirus.
+  </div>
+</div>
 
 <main>
   <section class="hero wrap">
