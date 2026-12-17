@@ -95,11 +95,16 @@ Grab the app from the
 
 | Platform | Package |
 |---|---|
-| Windows 10 / 11 (64-bit) | `aegis.exe` &mdash; portable, no installer |
-| macOS / Linux | build from source (see below); release builds are produced by GitHub Actions on `v*` tags |
+| Windows 10 / 11 (64-bit) | `SparkPC-Antivirus-windows-x64.exe` &mdash; portable, no installer |
+| macOS (Apple Silicon) | `SparkPC-Antivirus-macos.tar.gz` |
+| Linux (64-bit) | `SparkPC-Antivirus-linux-x64.tar.gz` |
 
-The executable is unsigned, so Windows SmartScreen may warn: choose **More info &rarr;
-Run anyway**.
+The archives contain the `sparkpc-antivirus` executable &mdash; unpack with
+`tar -xzf <file>` and run it. Release packages for every platform are built by
+GitHub Actions on `v*` tags.
+
+The executables are unsigned, so Windows SmartScreen may warn: choose **More info
+&rarr; Run anyway**. On macOS, right-click the binary and choose **Open** the first time.
 
 ## System requirements
 
