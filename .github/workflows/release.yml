@@ -25,22 +25,109 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install Linux windowing dependencies
+
+      - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev rpm flatpak flatpak-builder
+
       - name: Build
         run: cargo build --release --locked
-      - name: Package
-        shell: bash
+
+      # ------------------------------------------------------------- Windows
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/sparkpc-antivirus.exe dist/SparkPC-Antivirus-windows-x64.exe
+
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --no-progress -y
+            $bin = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset*\bin\candle.exe" | Select-Object -First 1
+            $env:Path += ";" + $bin.DirectoryName
+          }
+          candle.exe -nologo -dVersion=$version -dExePath="$PWD\target\release\sparkpc-antivirus.exe" -out "dist\main.wixobj" packaging\windows\main.wxs
+          light.exe -nologo -out "dist\SparkPC-Antivirus-windows-x64.msi" "dist\main.wixobj"
+          Remove-Item dist\main.wixobj
+
+      # --------------------------------------------------------------- macOS
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          APP="SparkPC Antivirus.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" dist icon.iconset
+          cp target/release/sparkpc-antivirus "$APP/Contents/MacOS/"
+          sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          for s in 16 32 128 256 512; do
+            sips -z $s $s packaging/icon-1024.png --out "icon.iconset/icon_${s}x${s}.png" >/dev/null
+            d=$((s * 2))
+            sips -z $d $d packaging/icon-1024.png --out "icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$APP/Contents/Resources/icon.icns"
+          codesign --force --deep --sign - "$APP"
+          tar -czf dist/SparkPC-Antivirus-macos.tar.gz "$APP"
+          hdiutil create -volname "SparkPC Antivirus" -srcfolder "$APP" -ov -format UDZO dist/SparkPC-Antivirus-macos.dmg
+          pkgbuild --component "$APP" --install-location /Applications \
+            --identifier io.github.scorpionlegend.SparkPCAntivirus --version "$version" \
+            dist/SparkPC-Antivirus-macos.pkg
+
+      # --------------------------------------------------------------- Linux
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir -p dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp target/release/sparkpc-antivirus.exe dist/SparkPC-Antivirus-windows-x64.exe
-          else
-            tar -czf "dist/SparkPC-Antivirus-${{ matrix.name }}.tar.gz" -C target/release sparkpc-antivirus
-          fi
+          tar -czf dist/SparkPC-Antivirus-linux-x64.tar.gz -C target/release sparkpc-antivirus
+
+          # Shared install tree for the deb package.
+          mkdir -p deb-root/DEBIAN deb-root/usr/bin deb-root/usr/share/applications deb-root/usr/share/icons/hicolor/256x256/apps
+          install -m755 target/release/sparkpc-antivirus deb-root/usr/bin/
+          install -m644 packaging/linux/sparkpc-antivirus.desktop deb-root/usr/share/applications/
+          install -m644 packaging/icon-256.png deb-root/usr/share/icons/hicolor/256x256/apps/sparkpc-antivirus.png
+          sed "s/@VERSION@/$version/" packaging/linux/deb-control > deb-root/DEBIAN/control
+          dpkg-deb --root-owner-group --build deb-root dist/SparkPC-Antivirus-linux-x64.deb
+
+          # RPM.
+          top=$PWD/rpmbuild
+          mkdir -p "$top"/{BUILD,RPMS,SOURCES,SPECS}
+          cp target/release/sparkpc-antivirus "$top/SOURCES/"
+          cp packaging/linux/sparkpc-antivirus.desktop "$top/SOURCES/"
+          cp packaging/icon-256.png "$top/SOURCES/sparkpc-antivirus.png"
+          sed "s/@VERSION@/$version/" packaging/linux/sparkpc-antivirus.spec > "$top/SPECS/sparkpc-antivirus.spec"
+          rpmbuild -bb --define "_topdir $top" "$top/SPECS/sparkpc-antivirus.spec"
+          cp "$top"/RPMS/x86_64/*.rpm dist/SparkPC-Antivirus-linux-x64.rpm
+
+          # AppImage.
+          cp packaging/icon-256.png sparkpc-antivirus.png
+          curl -sSfL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          APPIMAGE_EXTRACT_AND_RUN=1 ./linuxdeploy --appdir appimage-dir \
+            -e target/release/sparkpc-antivirus \
+            -d packaging/linux/sparkpc-antivirus.desktop \
+            -i sparkpc-antivirus.png \
+            --output appimage
+          mv SparkPC_Antivirus*.AppImage dist/SparkPC-Antivirus-linux-x64.AppImage
+
+          # Flatpak.
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          branch=$(flatpak remote-ls --user flathub --columns=ref | awk -F/ '$1=="org.freedesktop.Platform" && $2=="x86_64" {print $3}' | sort -V | tail -1)
+          flatpak install --user -y flathub "org.freedesktop.Platform//$branch" "org.freedesktop.Sdk//$branch"
+          mkdir -p flatpak-src
+          cp packaging/linux/io.github.scorpionlegend.SparkPCAntivirus.yml flatpak-src/
+          cp target/release/sparkpc-antivirus flatpak-src/
+          cp packaging/linux/sparkpc-antivirus.desktop flatpak-src/
+          cp sparkpc-antivirus.png flatpak-src/
+          sed -i "s/runtime-version: .*/runtime-version: \"$branch\"/" flatpak-src/io.github.scorpionlegend.SparkPCAntivirus.yml
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=flatpak-repo flatpak-build \
+            flatpak-src/io.github.scorpionlegend.SparkPCAntivirus.yml
+          flatpak build-bundle flatpak-repo dist/SparkPC-Antivirus-linux-x64.flatpak io.github.scorpionlegend.SparkPCAntivirus
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SparkPC Antivirus
+GenericName=Antivirus
+Comment=Native antivirus suite for the desktop
+Exec=sparkpc-antivirus
+Icon=sparkpc-antivirus
+Terminal=false
+Categories=System;Security;Utility;
+Keywords=antivirus;security;scan;firewall;protection;
+StartupWMClass=sparkpc-antivirus

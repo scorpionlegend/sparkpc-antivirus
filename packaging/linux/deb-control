@@ -1,0 +1,11 @@
+Package: sparkpc-antivirus
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Allen Schoepflin <13607758+scorpionlegend@users.noreply.github.com>
+Depends: libc6, libgl1, libx11-6, libxkbcommon0, libwayland-client0
+Description: Native antivirus suite for the desktop
+ SparkPC Antivirus is a native antivirus suite written in Rust with egui:
+ scans, shields, firewall, privacy tools and performance cleanup in one app.
+ The scanner is simulated and does not detect real malware.
