@@ -1,0 +1,21 @@
+[package]
+name = "aegis"
+version = "0.1.0"
+edition = "2021"
+description = "SparkPC - Antivirus: a desktop antivirus utility rebuilt in Rust with egui"
+license = "MIT"
+
+[dependencies]
+eframe = "0.38.1"
+egui = "0.38.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+opt-level = 2
+
+[build-dependencies]
+winresource = "0.1"
+
+[[bin]]
+name = "aegis"
+path = "src/main.rs"
