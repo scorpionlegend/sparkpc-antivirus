@@ -1756,6 +1756,8 @@ impl AegisApp {
         let p = self.palette;
         let mut theme_changed = false;
         let mut check_now = false;
+        let mut check_app = false;
+        let mut open_update = false;
 
         theme::section(ui, &p, "General");
         theme::card(ui, &p, |ui| {
@@ -1835,9 +1837,47 @@ impl AegisApp {
             ui.add_space(6.0);
             theme::divider(ui, &p);
             theme::toggle_row(ui, &p, "Update automatically", "Keep definitions current without asking", &mut self.settings.auto_update);
+            ui.add_space(6.0);
+            theme::divider(ui, &p);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Application").size(13.0).color(p.text));
+                    ui.label(
+                        RichText::new(format!(
+                            "SparkPC Antivirus {}",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(11.0)
+                        .color(p.muted),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(tag) = &self.app_latest {
+                        if crate::update::is_newer(tag, env!("CARGO_PKG_VERSION")) {
+                            if theme::ghost_button(ui, &p, "Get the update").clicked() {
+                                open_update = true;
+                            }
+                            theme::pill(ui, &p, &format!("v{tag} available"), p.amber, p.amber_soft);
+                        } else {
+                            theme::pill(ui, &p, "Up to date", p.green, p.green_soft);
+                        }
+                    } else if self.app_update.is_some() {
+                        ui.label(RichText::new("Checking…").size(11.0).color(p.blue));
+                    } else if theme::ghost_button(ui, &p, "Check now").clicked() {
+                        check_app = true;
+                    }
+                });
+            });
         });
         if check_now {
             self.check_definitions();
+        }
+        if check_app {
+            self.check_app_update();
+        }
+        if open_update {
+            ui.ctx()
+                .open_url(egui::OpenUrl::new_tab(crate::update::RELEASE_PAGE));
         }
 
         ui.add_space(14.0);
@@ -1958,7 +1998,14 @@ impl AegisApp {
                 theme::brand_mark(ui, rect, &p);
                 ui.vertical(|ui| {
                     ui.label(RichText::new("SparkPC - Antivirus").size(14.0).strong().color(p.text));
-                    ui.label(RichText::new("Version 1.0.0 · Rust + egui").size(11.0).color(p.muted));
+                    ui.label(
+                        RichText::new(format!(
+                            "Version {} · Rust + egui",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(11.0)
+                        .color(p.muted),
+                    );
                 });
             });
             ui.add_space(8.0);

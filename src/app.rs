@@ -14,6 +14,7 @@ use crate::model::*;
 use crate::theme::{self, Icon, Palette};
 
 use crate::engine::{self, EngineEvent};
+use crate::update;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -169,6 +170,9 @@ pub struct AegisApp {
     /// Result of the background definition download, when one is running.
     pub defs_update: Option<Receiver<Result<engine::SignatureBundle, String>>>,
     pub defs_error: Option<String>,
+    /// Result of the background release check, when one is running.
+    pub app_update: Option<Receiver<Result<String, String>>>,
+    pub app_latest: Option<String>,
 
     pub settings: Settings,
     pub days_since_smart_scan: u32,
@@ -246,6 +250,8 @@ impl AegisApp {
             defs_up_to_date: true,
             defs_update: None,
             defs_error: None,
+            app_update: None,
+            app_latest: None,
             settings: Settings {
                 notifications: true,
                 sounds: false,
@@ -295,7 +301,8 @@ impl AegisApp {
 
         // Scan engine.
         // First, feed in the events of the real file engine (it runs beside the
-        // UI on its own thread while the scan animation advances).
+        // UI on its own thread while the scan advances).
+        let engine_alive = self.scan_hits.is_some();
         let mut events: Vec<EngineEvent> = Vec::new();
         let mut disconnected = false;
         if let Some(rx) = &self.scan_hits {
@@ -313,44 +320,66 @@ impl AegisApp {
         if disconnected {
             self.scan_hits = None;
         }
-        if !events.is_empty() {
-            if let Some(scan) = &mut self.scan {
-                for ev in events {
-                    scan.files_scanned += 1;
-                    scan.current_file = ev.path.display().to_string();
-                    if let Some(threat) = ev.threat {
-                        let id = scan.findings.iter().map(|f| f.id).max().unwrap_or(0) + 1;
-                        scan.findings.push(Finding {
-                            id,
-                            stage: 0,
-                            severity: Severity::Threat,
-                            title: threat,
-                            detail: ev.path.display().to_string(),
-                            resolved: false,
-                            action: FindingAction::None,
-                        });
-                    }
-                }
-            }
-        }
 
         let mut finished: Option<(ScanKind, u32, f64)> = None;
         if let Some(scan) = &mut self.scan {
+            for ev in events {
+                match ev {
+                    EngineEvent::Started { total } => scan.total_files = total,
+                    EngineEvent::File { path, threat } => {
+                        scan.files_scanned += 1;
+                        scan.current_file = path.display().to_string();
+                        if let Some(threat) = threat {
+                            let id = scan.findings.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+                            scan.findings.push(Finding {
+                                id,
+                                stage: scan.stage,
+                                severity: Severity::Threat,
+                                title: threat,
+                                detail: path.display().to_string(),
+                                resolved: false,
+                                action: FindingAction::None,
+                            });
+                        }
+                    }
+                }
+            }
             if scan.status == ScanStatus::Running {
                 want_repaint = true;
                 scan.elapsed += dt as f64;
-                scan.stage_elapsed += dt;
-                let stage_len = stage_seconds(scan.kind);
-                scan.stage_progress += dt / stage_len * 100.0;
-                if scan.stage_progress >= 100.0 {
-                    scan.stage += 1;
-                    scan.stage_progress = 0.0;
-                    scan.stage_elapsed = 0.0;
-                    if scan.stage >= scan.kind.stages().len() {
-                        scan.stage = scan.kind.stages().len() - 1;
+                if engine_alive || disconnected {
+                    // Real progress: the share of the walked files already read.
+                    let total = scan.total_files.max(scan.files_scanned).max(1);
+                    let fraction = (scan.files_scanned as f32 / total as f32).clamp(0.0, 1.0);
+                    let stages = scan.kind.stages().len() as f32;
+                    let pos = fraction * stages;
+                    scan.stage = (pos.floor() as usize).min(scan.kind.stages().len() - 1);
+                    scan.stage_progress = (pos - scan.stage as f32) * 100.0;
+                    if scan.files_scanned > 0 && scan.files_scanned >= scan.total_files {
                         scan.stage_progress = 100.0;
                         scan.status = ScanStatus::Finished;
                         finished = Some((scan.kind, scan.unresolved() as u32, scan.elapsed));
+                    } else if disconnected {
+                        // The engine went away before it started: end cleanly.
+                        scan.status = ScanStatus::Finished;
+                        finished = Some((scan.kind, scan.unresolved() as u32, scan.elapsed));
+                    }
+                } else {
+                    // No file engine at all (for example in tests): the staged
+                    // animation of the original product.
+                    scan.stage_elapsed += dt;
+                    let stage_len = stage_seconds(scan.kind);
+                    scan.stage_progress += dt / stage_len * 100.0;
+                    if scan.stage_progress >= 100.0 {
+                        scan.stage += 1;
+                        scan.stage_progress = 0.0;
+                        scan.stage_elapsed = 0.0;
+                        if scan.stage >= scan.kind.stages().len() {
+                            scan.stage = scan.kind.stages().len() - 1;
+                            scan.stage_progress = 100.0;
+                            scan.status = ScanStatus::Finished;
+                            finished = Some((scan.kind, scan.unresolved() as u32, scan.elapsed));
+                        }
                     }
                 }
             }
@@ -457,6 +486,27 @@ impl AegisApp {
             *p = (*p + dt / 1.1).min(1.0);
             if *p >= 1.0 && self.defs_update.is_none() {
                 self.defs_check = None;
+            }
+        }
+
+        // App release check: remember the newest tag, or say why it failed.
+        let mut app_update_result: Option<Result<String, String>> = None;
+        if let Some(rx) = &self.app_update {
+            match rx.try_recv() {
+                Ok(result) => app_update_result = Some(result),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    app_update_result = Some(Err("the check stopped unexpectedly".into()))
+                }
+            }
+        }
+        if let Some(result) = app_update_result {
+            self.app_update = None;
+            match result {
+                Ok(tag) => self.app_latest = Some(tag),
+                Err(error) => {
+                    self.notify("Update check failed", &error, Severity::Warning, true)
+                }
             }
         }
 
@@ -622,6 +672,18 @@ impl AegisApp {
         self.defs_update = Some(rx);
     }
 
+    /// Asks GitHub for the newest release of the app, in the background.
+    pub fn check_app_update(&mut self) {
+        if self.app_update.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::fetch_latest_tag());
+        });
+        self.app_update = Some(rx);
+    }
+
     pub fn start_scan(&mut self, kind: ScanKind) {
         self.scan_counter += 1;
         let findings = self.build_findings(kind, self.scan_counter);
@@ -632,8 +694,9 @@ impl AegisApp {
             status: ScanStatus::Running,
             findings,
             files_scanned: 0,
+            total_files: 0,
             elapsed: 0.0,
-            current_file: kind.sample_file(0),
+            current_file: "Preparing the scan…".into(),
             stage_elapsed: 0.0,
         });
         self.page = Page::Scans;
@@ -649,6 +712,7 @@ impl AegisApp {
     }
 
     /// Starts the background scan of real files for this scan kind.
+    #[cfg(not(test))]
     fn spawn_engine(&mut self, kind: ScanKind) {
         let root = self.scan_root(kind);
         let limit = match kind {
@@ -663,6 +727,7 @@ impl AegisApp {
 
     /// Where the real file engine looks: the chosen folder for a custom scan,
     /// the user's home folder otherwise.
+    #[cfg(not(test))]
     fn scan_root(&self, kind: ScanKind) -> PathBuf {
         if kind == ScanKind::Custom {
             let path = PathBuf::from(self.custom_path.trim());
@@ -1793,30 +1858,45 @@ mod tests {
     }
 
     #[test]
-    fn engine_events_become_findings() {
+    fn engine_events_drive_the_progress() {
         let mut app = AegisApp::new(None);
         let ctx = egui::Context::default();
         app.start_scan(ScanKind::Smart);
         let (tx, rx) = std::sync::mpsc::channel();
         app.scan_hits = Some(rx);
-        tx.send(EngineEvent {
+        tx.send(EngineEvent::Started { total: 3 }).unwrap();
+        tx.send(EngineEvent::File {
             path: PathBuf::from("C:\\Users\\Public\\eicar.com"),
             threat: Some("EICAR-Test-File".into()),
         })
         .unwrap();
-        tx.send(EngineEvent {
+        tx.send(EngineEvent::File {
             path: PathBuf::from("C:\\Users\\Public\\notes.txt"),
             threat: None,
         })
         .unwrap();
         app.tick(&ctx, 1.0 / 60.0);
         let scan = app.scan.as_ref().unwrap();
+        assert_eq!(scan.total_files, 3);
         assert_eq!(scan.files_scanned, 2);
+        assert_eq!(scan.status, ScanStatus::Running);
+        assert!(scan.overall() > 50 && scan.overall() < 80, "overall {}", scan.overall());
         assert!(scan
             .findings
             .iter()
             .any(|f| f.severity == Severity::Threat && f.title == "EICAR-Test-File"));
         assert!(scan.current_file.ends_with("notes.txt"));
+
+        tx.send(EngineEvent::File {
+            path: PathBuf::from("C:\\Users\\Public\\last.txt"),
+            threat: None,
+        })
+        .unwrap();
+        drop(tx);
+        app.tick(&ctx, 1.0 / 60.0);
+        let scan = app.scan.as_ref().unwrap();
+        assert_eq!(scan.status, ScanStatus::Finished);
+        assert_eq!(scan.overall(), 100);
     }
 
     #[test]

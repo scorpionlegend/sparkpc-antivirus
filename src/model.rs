@@ -518,36 +518,6 @@ impl ScanKind {
         }
     }
 
-    pub fn sample_file(self, n: u64) -> String {
-        const SMART: [&str; 6] = [
-            "C:\\Windows\\System32\\ntdll.dll",
-            "C:\\Users\\Public\\Downloads\\invoice_2026.exe",
-            "C:\\Users\\Public\\AppData\\Local\\Temp\\chrome_cache\\f_0042",
-            "C:\\Program Files\\Common Files\\ssl\\certs.pem",
-            "C:\\Users\\Public\\Documents\\budget.xlsx",
-            "C:\\Windows\\Temp\\~df8A21.tmp",
-        ];
-        const FULL: [&str; 6] = [
-            "C:\\Windows\\System32\\drivers\\etc\\hosts",
-            "C:\\Users\\Public\\Pictures\\holiday.jpg",
-            "C:\\Program Files\\SparkPC\\sparkpc.exe",
-            "C:\\Windows\\Temp\\svc_update.exe",
-            "C:\\Users\\Public\\Music\\track.mp3",
-            "D:\\Backup\\old\\installer.msi",
-        ];
-        const CUSTOM: [&str; 4] = [
-            "C:\\Users\\Public\\Downloads\\free_converter_setup.exe",
-            "C:\\Users\\Public\\Downloads\\report.pdf",
-            "C:\\Users\\Public\\Downloads\\archive.zip",
-            "C:\\Users\\Public\\Downloads\\photo.png",
-        ];
-        let files: &[&str] = match self {
-            ScanKind::Smart => &SMART,
-            ScanKind::Full => &FULL,
-            ScanKind::Custom => &CUSTOM,
-        };
-        files[(n as usize / 37) % files.len()].to_string()
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -581,6 +551,8 @@ pub struct ScanRun {
     pub status: ScanStatus,
     pub findings: Vec<Finding>,
     pub files_scanned: u64,
+    /// How many files the engine will read (0 until its walk is done).
+    pub total_files: u64,
     pub elapsed: f64,
     pub current_file: String,
     pub stage_elapsed: f32,

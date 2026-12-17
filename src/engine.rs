@@ -57,18 +57,40 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Folder names that are never worth walking.
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target"];
 
-/// One file the engine looked at, with the threat name when it matched.
+/// One message from the file engine.
 #[derive(Clone, Debug)]
-pub struct EngineEvent {
-    pub path: PathBuf,
-    pub threat: Option<String>,
+pub enum EngineEvent {
+    /// The walk is done: this many files will be read.
+    Started { total: u64 },
+    /// One file was read, with the threat name when it matched.
+    File { path: PathBuf, threat: Option<String> },
 }
 
-/// Walks `root` recursively, sending one event per file, until the tree is
-/// exhausted, `limit` files have been read, or the receiver goes away.
+/// Walks `root` recursively, then reads every file it found, sending events
+/// until the tree is exhausted, `limit` files have been seen, or the receiver
+/// goes away.
 pub fn scan_tree(root: PathBuf, limit: u64, tx: Sender<EngineEvent>) {
-    let mut queue = vec![root];
-    let mut scanned = 0u64;
+    let files = collect_files(&root, limit);
+    if tx
+        .send(EngineEvent::Started {
+            total: files.len() as u64,
+        })
+        .is_err()
+    {
+        return;
+    }
+    for path in files {
+        let threat = check_file(&path);
+        if tx.send(EngineEvent::File { path, threat }).is_err() {
+            return;
+        }
+    }
+}
+
+/// The files under `root`, at most `limit` of them.
+fn collect_files(root: &Path, limit: u64) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut queue = vec![root.to_path_buf()];
     while let Some(dir) = queue.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -85,17 +107,14 @@ pub fn scan_tree(root: PathBuf, limit: u64, tx: Sender<EngineEvent>) {
                     queue.push(path);
                 }
             } else if file_type.is_file() {
-                scanned += 1;
-                if scanned > limit {
-                    return;
-                }
-                let threat = check_file(&path);
-                if tx.send(EngineEvent { path, threat }).is_err() {
-                    return;
+                files.push(path);
+                if files.len() as u64 >= limit {
+                    return files;
                 }
             }
         }
     }
+    files
 }
 
 /// The signature a single file matches, if any.
@@ -380,8 +399,12 @@ mod tests {
         let (tx, rx) = channel();
         scan_tree(root.clone(), 100, tx);
         let events: Vec<EngineEvent> = rx.into_iter().collect();
-        assert_eq!(events.len(), 3);
-        assert!(events.iter().all(|e| e.threat.is_none()));
+        // One "started" event with the total, then one event per file.
+        assert_eq!(events.len(), 4);
+        assert!(matches!(events[0], EngineEvent::Started { total: 3 }));
+        assert!(events[1..]
+            .iter()
+            .all(|e| matches!(e, EngineEvent::File { threat: None, .. })));
         fs::remove_dir_all(root).unwrap();
     }
 }

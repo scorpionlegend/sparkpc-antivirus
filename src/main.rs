@@ -12,6 +12,7 @@ mod icon_raster;
 mod model;
 mod pages;
 mod theme;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

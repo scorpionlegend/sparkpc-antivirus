@@ -43,7 +43,8 @@ its shields and their state.
 ### Check everything, quickly
 
 - **Smart Scan** &mdash; a six-stage scan through running programs, startup items, browser
-  habits, vulnerable settings and junk, with live progress and per-stage findings.
+  habits, vulnerable settings and junk. The progress bar and stage are driven by the real
+  file engine, so the scan ends when the files are actually read.
 - **A real file engine** &mdash; scans read actual files (the selected folder for a custom
   scan, your home folder otherwise) in the background and flag the EICAR test file and
   known-bad SHA-256 hashes. No heuristics, no definitions: it is not a full antivirus.
@@ -143,8 +144,8 @@ Useful flags:
 
 ## Private by design
 
-- No account, no ads, no telemetry &mdash; the only network call is the definition update
-  you ask for, fetched over HTTPS from this repository.
+- No account, no ads, no telemetry &mdash; the only network calls are the definition
+  update and the release check you ask for, both over HTTPS.
 - No image assets: the icon, the brand mark and every glyph are drawn in code.
 - Everything else lives in the local process &mdash; nothing is uploaded anywhere.
 
