@@ -153,7 +153,9 @@ Useful flags:
 This is a UI and behaviour rebuild made for learning and fun, with a small real scan
 engine on top: it walks actual files and detects the EICAR test file and a short list of
 known-bad SHA-256 hashes. It has no heuristics, no cloud lookups and no malware
-definitions &mdash; do not rely on it for real protection.
+definitions &mdash; do not rely on it for real protection. The junk finding is tied to the
+real junk list of the Performance page; the shortcut, registry, cookie, startup and
+browser add-on items are demo data that only clear from the list.
 
 Not affiliated with AVG or Gen Digital. No AVG artwork or wording is used; the interface is
 original work inspired by the product category.

@@ -327,6 +327,7 @@ impl AegisApp {
                             title: threat,
                             detail: ev.path.display().to_string(),
                             resolved: false,
+                            action: FindingAction::None,
                         });
                     }
                 }
@@ -464,19 +465,8 @@ impl AegisApp {
             want_repaint = true;
             *p += dt / 1.6;
             if *p >= 1.0 {
-                let freed: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
-                for j in &mut self.junk {
-                    if j.selected {
-                        j.size_mb = 0;
-                    }
-                }
                 self.cleaning = None;
-                self.notify(
-                    "Junk cleaned",
-                    &format!("{:.1} GB of junk was removed.", freed as f32 / 1024.0),
-                    Severity::Info,
-                    true,
-                );
+                self.clean_junk();
             }
         }
 
@@ -688,6 +678,7 @@ impl AegisApp {
         let mut id = 0;
         let mut push = |stage: usize,
                         severity: Severity,
+                        action: FindingAction,
                         title: &str,
                         detail: &str,
                         out: &mut Vec<Finding>| {
@@ -699,39 +690,76 @@ impl AegisApp {
                 title: title.to_string(),
                 detail: detail.to_string(),
                 resolved: false,
+                action,
             });
+        };
+        // The junk finding mirrors the real junk list of the Performance page.
+        let junk_mb: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
+        let junk_label = if junk_mb >= 1024 {
+            format!("{:.1} GB of junk files", junk_mb as f32 / 1024.0)
+        } else {
+            format!("{junk_mb} MB of junk files")
         };
         match kind {
             ScanKind::Smart => {
-                push(1, Severity::Warning, "1.8 GB of junk files", "Temporary files, browser cache and leftovers", &mut out);
-                push(2, Severity::Warning, "3 broken shortcuts", "On the desktop and in the Start menu", &mut out);
-                push(3, Severity::Warning, "17 invalid registry entries", "Left behind by removed programs", &mut out);
-                if seed % 2 == 0 {
-                    push(4, Severity::Warning, "1 suspicious browser add-on", "CouponFinder for Chrome", &mut out);
+                if junk_mb > 0 {
+                    push(1, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Temporary files, browser cache and leftovers", &mut out);
                 }
-                push(5, Severity::Warning, "9 tracking cookies", "Used to follow you between sites", &mut out);
+                push(2, Severity::Warning, FindingAction::None, "3 broken shortcuts", "On the desktop and in the Start menu", &mut out);
+                push(3, Severity::Warning, FindingAction::None, "17 invalid registry entries", "Left behind by removed programs", &mut out);
+                if seed % 2 == 0 {
+                    push(4, Severity::Warning, FindingAction::None, "1 suspicious browser add-on", "CouponFinder for Chrome", &mut out);
+                }
+                push(5, Severity::Warning, FindingAction::None, "9 tracking cookies", "Used to follow you between sites", &mut out);
             }
             ScanKind::Full => {
-                push(1, Severity::Warning, "2 startup items slow the boot", "MediaShare Helper, Updater Tray", &mut out);
-                push(2, Severity::Warning, "4.1 GB of junk files", "Old installers, logs and cache", &mut out);
+                push(1, Severity::Warning, FindingAction::None, "2 startup items slow the boot", "MediaShare Helper, Updater Tray", &mut out);
+                if junk_mb > 0 {
+                    push(2, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Old installers, logs and cache", &mut out);
+                }
             }
             ScanKind::Custom => {
-                push(0, Severity::Warning, "642 MB of junk files", "In the selected folder", &mut out);
+                if junk_mb > 0 {
+                    push(0, Severity::Warning, FindingAction::CleanJunk, &junk_label, "In the selected folder", &mut out);
+                }
             }
         }
         out
     }
 
+    /// Runs the junk cleaner on the selected categories.
+    fn clean_junk(&mut self) {
+        let freed: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
+        for j in &mut self.junk {
+            if j.selected {
+                j.size_mb = 0;
+            }
+        }
+        if freed > 0 {
+            self.notify(
+                "Junk cleaned",
+                &format!("{:.2} GB of junk was removed.", freed as f32 / 1024.0),
+                Severity::Info,
+                true,
+            );
+        }
+    }
+
     pub fn resolve(&mut self, finding_id: u32) {
         let mut threat: Option<(String, String)> = None;
+        let mut junk = false;
         if let Some(scan) = &mut self.scan {
             if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
                 if f.severity == Severity::Threat {
                     threat = Some((f.title.clone(), f.detail.clone()));
                 } else {
                     f.resolved = true;
+                    junk = f.action == FindingAction::CleanJunk;
                 }
             }
+        }
+        if junk {
+            self.clean_junk();
         }
         let Some((title, path)) = threat else {
             return;
@@ -757,7 +785,7 @@ impl AegisApp {
     }
 
     pub fn resolve_all(&mut self) {
-        let items: Vec<(u32, String, String, bool)> = self
+        let items: Vec<(u32, String, String, bool, FindingAction)> = self
             .scan
             .as_ref()
             .map(|s| {
@@ -770,6 +798,7 @@ impl AegisApp {
                             f.title.clone(),
                             f.detail.clone(),
                             f.severity == Severity::Threat,
+                            f.action,
                         )
                     })
                     .collect()
@@ -781,7 +810,8 @@ impl AegisApp {
         let mut done: Vec<u32> = Vec::new();
         let mut threats = 0;
         let mut failed = 0;
-        for (id, title, path, threat) in &items {
+        let mut junk = false;
+        for (id, title, path, threat, action) in &items {
             if *threat {
                 match self.add_quarantine(title, path) {
                     Ok(()) => {
@@ -794,6 +824,7 @@ impl AegisApp {
                     }
                 }
             } else {
+                junk |= *action == FindingAction::CleanJunk;
                 done.push(*id);
             }
         }
@@ -804,11 +835,14 @@ impl AegisApp {
                 }
             }
         }
+        if junk {
+            self.clean_junk();
+        }
         let total = done.len();
         self.notify(
             "Issues resolved",
             &format!(
-                "{} issue(s) fixed{}{}{}.",
+                "{} issue(s) resolved{}{}{}.",
                 total,
                 if threats > 0 { ", " } else { "" },
                 if threats > 0 {
@@ -1668,6 +1702,35 @@ mod tests {
     }
 
     #[test]
+    fn resolving_the_junk_finding_cleans_the_junk_list() {
+        let mut app = AegisApp::new(None);
+        app.start_scan(ScanKind::Smart);
+        let junk_finding = app
+            .scan
+            .as_ref()
+            .unwrap()
+            .findings
+            .iter()
+            .find(|f| f.action == FindingAction::CleanJunk)
+            .map(|f| f.id)
+            .unwrap();
+        let before: u64 = app.junk.iter().map(|j| j.size_mb).sum();
+        assert!(before > 0);
+        app.resolve(junk_finding);
+        let after: u64 = app.junk.iter().map(|j| j.size_mb).sum();
+        assert!(after < before, "junk should have been cleaned");
+        assert!(app
+            .scan
+            .as_ref()
+            .unwrap()
+            .findings
+            .iter()
+            .find(|f| f.id == junk_finding)
+            .unwrap()
+            .resolved);
+    }
+
+    #[test]
     fn resolving_a_threat_quarantines_it() {
         let mut app = AegisApp::new(None);
         let before = app.quarantine.len();
@@ -1679,6 +1742,7 @@ mod tests {
             title: "EICAR-Test-File".into(),
             detail: "C:\\Users\\Public\\eicar.com".into(),
             resolved: false,
+            action: FindingAction::None,
         });
         app.resolve(999);
         assert_eq!(app.quarantine.len(), before + 1);
@@ -1700,6 +1764,7 @@ mod tests {
             title: "Test-Threat".into(),
             detail: file.display().to_string(),
             resolved: false,
+            action: FindingAction::None,
         });
         app.resolve(500);
         assert!(!file.exists(), "the file should have been moved away");
@@ -1752,5 +1817,25 @@ mod tests {
             .iter()
             .any(|f| f.severity == Severity::Threat && f.title == "EICAR-Test-File"));
         assert!(scan.current_file.ends_with("notes.txt"));
+    }
+
+    #[test]
+    #[ignore]
+    fn the_update_flow_applies_new_definitions() {
+        let mut app = AegisApp::new(None);
+        let ctx = egui::Context::default();
+        app.check_definitions();
+        assert!(app.defs_update.is_some(), "the download should be running");
+        for _ in 0..900 {
+            app.tick(&ctx, 1.0 / 60.0);
+            if app.defs_update.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        assert!(app.defs_update.is_none(), "the download did not finish");
+        println!("version {} updated {} error {:?}", app.defs_version, app.defs_updated, app.defs_error);
+        assert!(app.defs_check.is_none());
+        assert_eq!(app.defs_error, None);
     }
 }

@@ -556,6 +556,14 @@ pub enum ScanStatus {
     Finished,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FindingAction {
+    /// Nothing to do beyond marking the finding resolved.
+    None,
+    /// Run the junk cleaner.
+    CleanJunk,
+}
+
 pub struct Finding {
     pub id: u32,
     pub stage: usize,
@@ -563,6 +571,7 @@ pub struct Finding {
     pub title: String,
     pub detail: String,
     pub resolved: bool,
+    pub action: FindingAction,
 }
 
 pub struct ScanRun {

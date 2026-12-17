@@ -1800,8 +1800,10 @@ impl AegisApp {
                     ui.label(RichText::new("Virus definitions").size(13.0).color(p.text));
                     ui.label(
                         RichText::new(format!(
-                            "{} · updated {}",
-                            self.defs_version, self.defs_updated
+                            "{} · {} signature(s) · updated {}",
+                            self.defs_version,
+                            crate::engine::signature_count(),
+                            self.defs_updated
                         ))
                         .size(11.0)
                         .color(p.muted),
@@ -1825,6 +1827,10 @@ impl AegisApp {
             if let Some(progress) = self.defs_check {
                 ui.add_space(8.0);
                 theme::progress(ui, &p, progress, p.green, 5.0);
+            }
+            if let Some(error) = &self.defs_error {
+                ui.add_space(6.0);
+                ui.label(RichText::new(error).size(10.5).color(p.amber));
             }
             ui.add_space(6.0);
             theme::divider(ui, &p);
