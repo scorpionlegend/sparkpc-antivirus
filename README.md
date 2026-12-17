@@ -1,97 +1,148 @@
-<div align="center">
+<p align="center">
+  <a href="https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest">
+    <img src="docs/assets/banner.svg" alt="SparkPC Antivirus" width="100%">
+  </a>
+</p>
 
-# SparkPC - Antivirus
+<h1 align="center">SparkPC Antivirus</h1>
 
-**A native antivirus suite for the desktop - written in pure Rust with egui.**
+<p align="center">
+  <strong>Big protection, small footprint.</strong><br>
+  Scans, shields, firewall, privacy and cleanup &mdash; one native window, no browser inside.
+</p>
 
-![Rust](https://img.shields.io/badge/Rust-2021-000000?logo=rust&logoColor=white)
-![egui](https://img.shields.io/badge/GUI-egui%20%2F%20eframe-1f6feb)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4c8bf5)
-![License](https://img.shields.io/badge/license-MIT-2ea043)
+<p align="center">
+  <a href="https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_free-Windows_%7C_macOS_%7C_Linux-2fbf71?style=for-the-badge" alt="Download for free">
+  </a>
+</p>
 
-<img src="shots/overview.png" alt="The SparkPC overview screen" width="820">
+<p align="center">
+  <img src="https://img.shields.io/badge/Built_with-Rust_%2B_egui-2a303b" alt="Rust + egui">
+  <img src="https://img.shields.io/badge/Platforms-Windows_%7C_macOS_%7C_Linux-2a303b" alt="Windows, macOS, Linux">
+  <img src="https://img.shields.io/badge/License-MIT-2a303b" alt="MIT license">
+  <img src="https://img.shields.io/badge/Account-not_required-2a303b" alt="No account required">
+</p>
 
-</div>
+---
 
-SparkPC re-creates the experience of a modern antivirus suite - the layout and
-feature set were studied from AVG Internet Security - as a single, fast, native
-desktop app: a protection dashboard, on-demand scans with live progress and
-results, real-time shields, a firewall, privacy tools, performance cleanup,
-quarantine, notifications and settings.
+## A calmer antivirus, in one window
 
-> **Note:** this is a UI/behaviour rebuild. The scanner is simulated and does
-> **not** detect real malware.
+![SparkPC Antivirus overview](shots/overview.png)
 
-## Features
+SparkPC brings the whole antivirus workspace into a single, fast, native app: a protection
+dashboard, on-demand scans with live progress, real-time shields, a firewall, privacy tools,
+performance cleanup, quarantine, notifications and settings. It is written in pure Rust on
+egui/eframe &mdash; no Electron, no web view, no account.
 
-- **Overview** - protection score, the four protection areas (Computer,
-  Web & Email, Hacker Attacks, Personal Data), an up-to-date strip and
-  quick-launch scan cards.
-- **Scan Center** - Smart Scan (six stages), Full Scan and Custom Scan with
-  per-stage progress, findings, resolve/quarantine actions and history.
-- **Protection** - twelve shields plus the firewall, each with its own switch.
-- **Firewall** - on/off, network profile (Public / Private / Domain), ask mode
-  and per-app rules.
-- **Privacy** - VPN card, Webcam Shield, Sensitive Data Shield, Password
-  Protection and AntiTrack.
-- **Performance** - junk cleanup by category, Software Updater and Driver
-  Updater.
-- **Quarantine** - restore or delete held files.
-- **Notifications & Settings** - including a light theme and the scan
-  scheduler.
-- **Native window chrome** - the app draws its own titlebar; the icon is drawn
-  procedurally (no image assets ship with the app) and is embedded into the
-  Windows executable at build time.
+Hit **Smart Scan** on the overview to check the machine, or open any protection area to see
+its shields and their state.
 
-## Screenshots
+## What it does
 
-| Scans | Protection |
-| --- | --- |
-| <img src="shots/scans.png" alt="Scan Center"> | <img src="shots/protection.png" alt="Protection shields"> |
+### Check everything, quickly
 
-| Scan in progress | Settings |
-| --- | --- |
-| <img src="shots/scan-running.png" alt="Smart Scan running"> | <img src="shots/settings.png" alt="Settings"> |
+- **Smart Scan** &mdash; a six-stage scan through running programs, startup items, browser
+  habits, vulnerable settings and junk, with live progress and per-stage findings.
+- **Full Scan** &mdash; sweeps every area the scanner knows about.
+- **Custom Scan** &mdash; pick exactly the folders and drives you want.
+- **Scan history** &mdash; what ran, when, and what it found.
 
-## Build and run
+### Watch your back in real time
 
-```powershell
-cargo build --release
-cargo run --release
+- **Twelve protection shields** &mdash; each with its own switch, its settings key and a
+  clear reason (and a fix) when something is turned off.
+- **Firewall** &mdash; on/off, network profile (Public / Private / Domain), ask mode, per-app
+  rules and an Internet Lock.
+- **Protection areas** &mdash; Computer, Web &amp; Email, Hacker Attacks and Personal Data,
+  each with its own page of shield cards.
+
+### Keep private things private
+
+- **Webcam Shield** &mdash; nothing sees through your camera uninvited.
+- **Sensitive Data Shield** &mdash; keeps an eye on the files that matter.
+- **Password Protection**, **AntiTrack** and the **VPN** card.
+
+### Keep the machine fast
+
+- **Junk Cleaner** &mdash; clears junk by category, with the size of each shown first.
+- **Software Updater** &mdash; keeps the programs you use current.
+- **Driver Updater** &mdash; finds and installs driver updates.
+
+### Deal with what was found
+
+- **Quarantine** &mdash; restore or delete held files.
+- **Notifications** &mdash; findings, updates and reminders in one place.
+
+### Make it yours
+
+- **Settings** &mdash; light or dark theme, the scan scheduler, update mode and more.
+- **Custom titlebar** &mdash; the app draws its own window chrome, and the icon is drawn
+  procedurally in code.
+
+## Take a look
+
+| | |
+|---|---|
+| ![Scan Center](shots/scans.png) | ![Protection](shots/protection.png) |
+| ![Smart Scan running](shots/scan-running.png) | ![Settings](shots/settings.png) |
+| ![Firewall](shots/firewall.png) | ![Privacy](shots/privacy.png) |
+
+## Download
+
+Grab the app from the
+[latest release](https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest):
+
+| Platform | Package |
+|---|---|
+| Windows 10 / 11 (64-bit) | `aegis.exe` &mdash; portable, no installer |
+| macOS / Linux | build from source (see below); release builds are produced by GitHub Actions on `v*` tags |
+
+The executable is unsigned, so Windows SmartScreen may warn: choose **More info &rarr;
+Run anyway**.
+
+## System requirements
+
+- **Windows** 10 or later (64-bit), **macOS** 11 or later, or a 64-bit **Linux** desktop
+- A desktop session with OpenGL support (the window is drawn with glow via eframe)
+
+## Build from source
+
+Requires a recent stable Rust toolchain.
+
+```sh
+cargo run --release     # build and run
+cargo test --release    # run the test suite
+cargo build --release   # optimized build
 ```
 
-Requirements: a recent Rust toolchain and a desktop OS. Windows, macOS and
-Linux are supported - on Windows the build script embeds the app icon into the
-executable; elsewhere the icon is only set on the window at runtime. The first
-build downloads the eframe/egui crates.
+On Windows the build script embeds the app icon into the executable; on the other platforms
+the icon is only set on the window at runtime. On Linux, install the usual windowing
+development packages if the build asks for them (the list is in
+`.github/workflows/ci.yml`).
 
-### Command-line options
+Useful flags:
 
-- `--screenshot <file.png>` - open the window without taking focus (behind
-  other windows on Windows), draw a fixed number of frames, save a picture of
-  the window and exit.
-- `--page <name>` - start on a page: `Overview`, `Scans`, `Protection`,
-  `Computer`, `Web & Email`, `Hacker Attacks`, `Personal Data`, `Firewall`,
-  `Privacy`, `Performance`, `Quarantine`, `Notifications` or `Settings`.
+- `--page <name>` &mdash; start on a page (`Overview`, `Scans`, `Protection`, `Computer`,
+  `Web & Email`, `Hacker Attacks`, `Personal Data`, `Firewall`, `Privacy`, `Performance`,
+  `Quarantine`, `Notifications`, `Settings`).
+- `--screenshot <file.png>` &mdash; draw a fixed number of frames, save a picture of the
+  window and exit.
 
-## Project layout
+## Private by design
 
-```
-src/main.rs         entry point, window setup and CLI flags
-src/app.rs          app state, routing, titlebar and sidebar
-src/pages.rs        every screen of the app
-src/model.rs        shields, scans, threats, settings and their data
-src/theme.rs        palette, typography, widgets and the vector brand mark
-src/icon_raster.rs  the icon, drawn procedurally to RGBA pixels
-build.rs            embeds the icon and metadata into the Windows executable
-```
+- No account, no ads, no telemetry &mdash; the app makes no network calls.
+- No image assets: the icon, the brand mark and every glyph are drawn in code.
+- Everything lives in the local process &mdash; nothing is uploaded anywhere.
 
-## Disclaimer
+## What this is (and isn't)
 
-This project is not affiliated with AVG or Gen Digital. No AVG artwork or
-wording is included; the interface is original work inspired by the product
-category. The scanner is simulated - do not rely on it for real protection.
+This is a UI and behaviour rebuild made for learning and fun. The scanner is simulated and
+does **not** detect real malware &mdash; do not rely on it for real protection.
+
+Not affiliated with AVG or Gen Digital. No AVG artwork or wording is used; the interface is
+original work inspired by the product category.
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+[MIT](LICENSE) &mdash; use it, read it, change it.

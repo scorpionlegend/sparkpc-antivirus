@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#16223b"/>
+      <stop offset="1" stop-color="#0a1220"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1"
+      gradientTransform="translate(230 150) rotate(90) scale(260 420)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2fbf71" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#2fbf71" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="300" fill="url(#bg)"/>
+  <rect width="1280" height="300" fill="url(#glow)"/>
+  <g transform="translate(96 60)">
+    <rect width="180" height="180" rx="42" fill="#101a2e" stroke="#26344f"/>
+    <path d="M90 30 L137 48 V90 C137 124 117 147 90 159 C63 147 43 124 43 90 V48 Z"
+          fill="none" stroke="#44cc88" stroke-width="11" stroke-linejoin="round"/>
+    <path d="M66 93 L84 111 L117 76" fill="none" stroke="#44cc88" stroke-width="11"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="320" y="142" font-family="Segoe UI, system-ui, sans-serif" font-size="64"
+        font-weight="800" letter-spacing="-2" fill="#ffffff">SparkPC <tspan fill="#44cc88">Antivirus</tspan></text>
+  <text x="322" y="190" font-family="Segoe UI, system-ui, sans-serif" font-size="24"
+        fill="#9fb0c7">Native protection for Windows, macOS and Linux - written in Rust.</text>
+</svg>
