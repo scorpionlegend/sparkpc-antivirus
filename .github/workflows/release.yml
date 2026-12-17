@@ -50,7 +50,7 @@ jobs:
             $bin = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset*\bin\candle.exe" | Select-Object -First 1
             $env:Path += ";" + $bin.DirectoryName
           }
-          candle.exe -nologo -ext WixUIExtension ("-dVersion=" + $version) ("-dExePath=" + $exe) -out "dist\main.wixobj" packaging\windows\main.wxs
+          candle.exe -nologo -ext WixUIExtension ("-dVersion=" + $version) ("-dExePath=" + $exe) ("-dLicenseRtf=" + (Resolve-Path packaging/windows/license.rtf).Path) -out "dist\main.wixobj" packaging\windows\main.wxs
           light.exe -nologo -ext WixUIExtension -out "dist\SparkPC-Antivirus-windows-x64.msi" "dist\main.wixobj"
           Remove-Item dist\main.wixobj, dist\*.wixpdb
 
