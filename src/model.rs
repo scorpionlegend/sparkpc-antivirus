@@ -534,6 +534,8 @@ pub enum FindingAction {
     CleanJunk,
     /// Move the listed broken shortcuts to quarantine.
     RemoveShortcuts,
+    /// Move the listed browser add-ons to quarantine.
+    RemoveAddons,
 }
 
 #[derive(Clone)]

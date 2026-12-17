@@ -276,9 +276,14 @@ pub fn restore_file(stored: &Path, original: &Path) -> Result<(), String> {
     move_file(stored, original).map_err(|e| format!("could not restore {}: {e}", original.display()))
 }
 
-/// Deletes a held file for good.
+/// Deletes a held file (or add-on folder) for good.
 pub fn delete_held_file(stored: &Path) -> Result<(), String> {
-    fs::remove_file(stored).map_err(|e| format!("could not delete {}: {e}", stored.display()))
+    let result = if stored.is_dir() {
+        fs::remove_dir_all(stored)
+    } else {
+        fs::remove_file(stored)
+    };
+    result.map_err(|e| format!("could not delete {}: {e}", stored.display()))
 }
 
 /// Rename, falling back to copy + delete when the two paths are on different drives.

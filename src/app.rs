@@ -13,6 +13,7 @@ use egui::{
 use crate::model::*;
 use crate::theme::{self, Icon, Palette};
 
+use crate::addons;
 use crate::engine::{self, EngineEvent};
 use crate::startup;
 use crate::update;
@@ -128,6 +129,14 @@ pub struct Shot {
     pub close_frames: u32,
 }
 
+/// An add-on removal waiting for the user's confirmation.
+#[derive(Clone)]
+pub struct PendingAddons {
+    pub finding_id: u32,
+    pub files: Vec<PathBuf>,
+    pub summary: String,
+}
+
 pub struct AegisApp {
     pub palette: Palette,
     pub page: Page,
@@ -155,6 +164,9 @@ pub struct AegisApp {
 
     pub quarantine: Vec<QuarantineItem>,
     pub next_quarantine_id: u32,
+
+    /// A scan finding whose action waits for the user to confirm.
+    pub pending_addons: Option<PendingAddons>,
 
     pub notifications: Vec<NotificationItem>,
     pub toasts: Vec<Toast>,
@@ -245,6 +257,7 @@ impl AegisApp {
                 },
             ],
             next_quarantine_id: 3,
+            pending_addons: None,
             notifications: vec![],
             toasts: vec![],
             junk: default_junk(),
@@ -834,7 +847,7 @@ impl AegisApp {
         home_dir().unwrap_or_else(|| PathBuf::from("."))
     }
 
-    fn build_findings(&self, kind: ScanKind, seed: u32) -> Vec<Finding> {
+    fn build_findings(&self, kind: ScanKind, _seed: u32) -> Vec<Finding> {
         let mut out = Vec::new();
         let mut id = 0;
         let mut push = |stage: usize,
@@ -864,6 +877,8 @@ impl AegisApp {
         };
         // Broken shortcuts are checked for real.
         let broken = load_broken_shortcuts();
+        // ...and so are the browser add-ons.
+        let addon_list = load_suspicious_addons();
         match kind {
             ScanKind::Smart => {
                 if junk_mb > 0 {
@@ -876,9 +891,6 @@ impl AegisApp {
                     }
                 }
                 push(3, Severity::Warning, FindingAction::None, "17 invalid registry entries", "Left behind by removed programs", &mut out);
-                if seed % 2 == 0 {
-                    push(4, Severity::Warning, FindingAction::None, "1 suspicious browser add-on", "CouponFinder for Chrome", &mut out);
-                }
                 push(5, Severity::Warning, FindingAction::None, "9 tracking cookies", "Used to follow you between sites", &mut out);
             }
             ScanKind::Full => {
@@ -900,6 +912,33 @@ impl AegisApp {
                 if junk_mb > 0 {
                     push(0, Severity::Warning, FindingAction::CleanJunk, &junk_label, "In the selected folder", &mut out);
                 }
+            }
+        }
+        if !addon_list.is_empty() {
+            let stage = match kind {
+                ScanKind::Smart => 4,
+                ScanKind::Full => 2,
+                ScanKind::Custom => 1,
+            };
+            let mut summary = addon_list
+                .iter()
+                .take(3)
+                .map(|a| format!("{} ({})", a.name, a.browser))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if addon_list.len() > 3 {
+                summary.push_str(", …");
+            }
+            push(
+                stage,
+                Severity::Warning,
+                FindingAction::RemoveAddons,
+                &format!("{} browser add-on(s) ask for broad access", addon_list.len()),
+                &summary,
+                &mut out,
+            );
+            if let Some(f) = out.last_mut() {
+                f.files = addon_list.iter().map(|a| a.path.clone()).collect();
             }
         }
         out
@@ -955,6 +994,14 @@ impl AegisApp {
                     true
                 }
                 FindingAction::RemoveShortcuts => self.remove_shortcuts(&finding.files),
+                FindingAction::RemoveAddons => {
+                    self.pending_addons = Some(PendingAddons {
+                        finding_id: finding.id,
+                        files: finding.files.clone(),
+                        summary: finding.detail.clone(),
+                    });
+                    false
+                }
                 FindingAction::None => true,
             }
         };
@@ -1017,6 +1064,60 @@ impl AegisApp {
         failed == 0
     }
 
+    /// Moves add-on folders into quarantine after the user confirmed it.
+    fn remove_addons(&mut self, finding_id: u32, files: &[PathBuf]) {
+        let mut held = 0;
+        let mut failed = 0;
+        for path in files {
+            let Some(dir) = engine::quarantine_dir() else {
+                failed += 1;
+                continue;
+            };
+            match addons::quarantine(path, &dir, self.next_quarantine_id) {
+                Ok(stored) => {
+                    self.quarantine.insert(
+                        0,
+                        QuarantineItem {
+                            id: self.next_quarantine_id,
+                            threat: "Browser add-on".into(),
+                            file: path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string()),
+                            path: path.display().to_string(),
+                            date: "Just now".into(),
+                            stored: Some(stored),
+                        },
+                    );
+                    self.next_quarantine_id += 1;
+                    held += 1;
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        if let Some(scan) = &mut self.scan {
+            if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
+                f.resolved = failed == 0;
+            }
+        }
+        if held > 0 {
+            self.notify(
+                "Add-ons removed",
+                &format!("{held} add-on(s) were moved to Quarantine. Restore them there if they were legitimate."),
+                Severity::Info,
+                true,
+            );
+        }
+        if failed > 0 {
+            self.notify(
+                "Some add-ons could not be removed",
+                &format!("{failed} add-on(s) are still installed. Close the browser and try again."),
+                Severity::Warning,
+                true,
+            );
+        }
+    }
+
     pub fn resolve_all(&mut self) {
         let items: Vec<(u32, String, String, bool, FindingAction, Vec<PathBuf>)> = self
             .scan
@@ -1060,11 +1161,18 @@ impl AegisApp {
                 }
             } else {
                 match action {
-                    FindingAction::CleanJunk => junk = true,
-                    FindingAction::RemoveShortcuts => shortcut_files.extend(files.iter().cloned()),
-                    FindingAction::None => {}
+                    FindingAction::CleanJunk => {
+                        junk = true;
+                        done.push(*id);
+                    }
+                    FindingAction::RemoveShortcuts => {
+                        shortcut_files.extend(files.iter().cloned());
+                        done.push(*id);
+                    }
+                    // Removing add-ons asks first, one finding at a time.
+                    FindingAction::RemoveAddons => {}
+                    FindingAction::None => done.push(*id),
                 }
-                done.push(*id);
             }
         }
         if let Some(scan) = &mut self.scan {
@@ -1445,6 +1553,78 @@ impl AegisApp {
         }
     }
 
+    /// The warning shown before browser add-ons are removed.
+    fn addons_window(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending_addons.clone() else {
+            return;
+        };
+        let p = self.palette;
+        let count = pending.files.len();
+        let mut open = true;
+        let mut remove = false;
+        let mut keep = false;
+        egui::Window::new("Remove browser add-ons?")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.card)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(18)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(400.0);
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 19.0, p.amber_soft);
+                    theme::icon(ui, rect.shrink(11.0), Icon::Alert, p.amber);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(format!("{count} add-on(s) will be removed"))
+                                .size(16.0)
+                                .strong()
+                                .color(p.text),
+                        );
+                        ui.label(
+                            RichText::new("They are moved to Quarantine, not deleted.")
+                                .size(11.0)
+                                .color(p.muted),
+                        );
+                    });
+                });
+                ui.add_space(10.0);
+                ui.label(RichText::new(&pending.summary).size(12.0).color(p.text));
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(
+                        "Broad access is not the same as malicious - many good add-ons ask for it. \
+                         Review the list, close your browser, and restore anything from Quarantine \
+                         if it turns out you wanted it.",
+                    )
+                    .size(10.5)
+                    .color(p.muted),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if theme::primary_button(ui, &p, "Move to Quarantine", Some(Icon::Check)).clicked() {
+                        remove = true;
+                    }
+                    if theme::ghost_button(ui, &p, "Keep them").clicked() {
+                        keep = true;
+                    }
+                });
+            });
+        if remove {
+            self.pending_addons = None;
+            self.remove_addons(pending.finding_id, &pending.files);
+        } else if keep || !open {
+            self.pending_addons = None;
+        }
+    }
+
     fn header(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
         ui.horizontal(|ui| {
@@ -1632,6 +1812,7 @@ impl eframe::App for AegisApp {
             });
 
         self.shield_window(&ctx);
+        self.addons_window(&ctx);
         self.toasts(&ctx);
     }
 }
@@ -1874,6 +2055,18 @@ fn load_broken_shortcuts() -> Vec<PathBuf> {
     #[cfg(not(test))]
     {
         crate::shortcuts::broken()
+    }
+}
+
+/// Installed browser add-ons that ask for broad access (empty in tests).
+fn load_suspicious_addons() -> Vec<addons::Addon> {
+    #[cfg(test)]
+    {
+        Vec::new()
+    }
+    #[cfg(not(test))]
+    {
+        addons::suspicious()
     }
 }
 

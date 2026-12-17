@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "sparkpc-antivirus"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "eframe",
  "egui",

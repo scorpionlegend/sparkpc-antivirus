@@ -11,11 +11,13 @@ mod engine;
 mod icon_raster;
 mod model;
 mod pages;
-// The startup module is only exercised by the real app, not the tests.
+// These modules are only exercised by the real app, not the tests.
 #[cfg_attr(test, allow(dead_code))]
 mod startup;
 #[cfg_attr(test, allow(dead_code))]
 mod shortcuts;
+#[cfg_attr(test, allow(dead_code))]
+mod addons;
 mod theme;
 mod update;
 
