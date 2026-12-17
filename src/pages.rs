@@ -1913,11 +1913,10 @@ impl AegisApp {
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::ghost_button(ui, &p, "Check now").clicked() {
-                        check_app = true;
-                    }
                     if self.app_update.is_some() {
                         ui.label(RichText::new("Checking…").size(11.0).color(p.blue));
+                    } else if theme::ghost_button(ui, &p, "Check now").clicked() {
+                        check_app = true;
                     }
                     if let Some(tag) = &self.app_latest {
                         if crate::update::is_newer(tag, env!("CARGO_PKG_VERSION")) {
