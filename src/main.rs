@@ -14,6 +14,8 @@ mod pages;
 // The startup module is only exercised by the real app, not the tests.
 #[cfg_attr(test, allow(dead_code))]
 mod startup;
+#[cfg_attr(test, allow(dead_code))]
+mod shortcuts;
 mod theme;
 mod update;
 

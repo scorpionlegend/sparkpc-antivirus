@@ -14,6 +14,7 @@ use crate::model::*;
 use crate::theme::{self, Icon, Palette};
 
 use crate::engine::{self, EngineEvent};
+use crate::shortcuts;
 use crate::startup;
 use crate::update;
 
@@ -349,6 +350,7 @@ impl AegisApp {
                                 detail: path.display().to_string(),
                                 resolved: false,
                                 action: FindingAction::None,
+                                files: Vec::new(),
                             });
                         }
                     }
@@ -839,6 +841,7 @@ impl AegisApp {
                 detail: detail.to_string(),
                 resolved: false,
                 action,
+                files: Vec::new(),
             });
         };
         // The junk finding mirrors the real junk list of the Performance page.
@@ -848,12 +851,19 @@ impl AegisApp {
         } else {
             format!("{junk_mb} MB of junk files")
         };
+        // Broken shortcuts are checked for real.
+        let broken = load_broken_shortcuts();
         match kind {
             ScanKind::Smart => {
                 if junk_mb > 0 {
                     push(1, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Temporary files, browser cache and leftovers", &mut out);
                 }
-                push(2, Severity::Warning, FindingAction::None, "3 broken shortcuts", "On the desktop and in the Start menu", &mut out);
+                if !broken.is_empty() {
+                    push(2, Severity::Warning, FindingAction::RemoveShortcuts, &format!("{} broken shortcut(s)", broken.len()), "Pointing at files that no longer exist", &mut out);
+                    if let Some(f) = out.last_mut() {
+                        f.files = broken.clone();
+                    }
+                }
                 push(3, Severity::Warning, FindingAction::None, "17 invalid registry entries", "Left behind by removed programs", &mut out);
                 if seed % 2 == 0 {
                     push(4, Severity::Warning, FindingAction::None, "1 suspicious browser add-on", "CouponFinder for Chrome", &mut out);
@@ -864,6 +874,12 @@ impl AegisApp {
                 let startup_on = self.startup.iter().filter(|e| e.enabled).count();
                 if startup_on > 0 {
                     push(1, Severity::Warning, FindingAction::None, &format!("{startup_on} startup item(s) run at sign-in"), "Manage them on the Performance page", &mut out);
+                }
+                if !broken.is_empty() {
+                    push(2, Severity::Warning, FindingAction::RemoveShortcuts, &format!("{} broken shortcut(s)", broken.len()), "Pointing at files that no longer exist", &mut out);
+                    if let Some(f) = out.last_mut() {
+                        f.files = broken.clone();
+                    }
                 }
                 if junk_mb > 0 {
                     push(2, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Old installers, logs and cache", &mut out);
@@ -897,46 +913,101 @@ impl AegisApp {
     }
 
     pub fn resolve(&mut self, finding_id: u32) {
-        let mut threat: Option<(String, String)> = None;
-        let mut junk = false;
-        if let Some(scan) = &mut self.scan {
-            if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
-                if f.severity == Severity::Threat {
-                    threat = Some((f.title.clone(), f.detail.clone()));
-                } else {
-                    f.resolved = true;
-                    junk = f.action == FindingAction::CleanJunk;
-                }
-            }
-        }
-        if junk {
-            self.clean_junk();
-        }
-        let Some((title, path)) = threat else {
+        let Some(finding) = self
+            .scan
+            .as_ref()
+            .and_then(|scan| scan.findings.iter().find(|f| f.id == finding_id))
+            .cloned()
+        else {
             return;
         };
-        match self.add_quarantine(&title, &path) {
-            Ok(()) => {
-                if let Some(scan) = &mut self.scan {
-                    if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
-                        f.resolved = true;
-                    }
+        let done = if finding.severity == Severity::Threat {
+            match self.add_quarantine(&finding.title, &finding.detail) {
+                Ok(()) => {
+                    self.notify(
+                        "Threat quarantined",
+                        &format!("{} was moved to Quarantine.", finding.title),
+                        Severity::Info,
+                        true,
+                    );
+                    true
                 }
-                self.notify(
-                    "Threat quarantined",
-                    &format!("{title} was moved to Quarantine."),
-                    Severity::Info,
-                    true,
-                );
+                Err(error) => {
+                    self.notify("Could not quarantine the threat", &error, Severity::Warning, true);
+                    false
+                }
             }
-            Err(error) => {
-                self.notify("Could not quarantine the threat", &error, Severity::Warning, true);
+        } else {
+            match finding.action {
+                FindingAction::CleanJunk => {
+                    self.clean_junk();
+                    true
+                }
+                FindingAction::RemoveShortcuts => self.remove_shortcuts(&finding.files),
+                FindingAction::None => true,
+            }
+        };
+        if done {
+            if let Some(scan) = &mut self.scan {
+                if let Some(f) = scan.findings.iter_mut().find(|f| f.id == finding_id) {
+                    f.resolved = true;
+                }
             }
         }
     }
 
+    /// Moves broken shortcuts into quarantine. Returns whether all worked.
+    fn remove_shortcuts(&mut self, files: &[PathBuf]) -> bool {
+        let mut held = 0;
+        let mut failed = 0;
+        for path in files {
+            let Some(dir) = engine::quarantine_dir() else {
+                failed += 1;
+                continue;
+            };
+            match engine::quarantine_file(path, &dir, self.next_quarantine_id) {
+                Ok(stored) => {
+                    self.quarantine.insert(
+                        0,
+                        QuarantineItem {
+                            id: self.next_quarantine_id,
+                            threat: "Broken shortcut".into(),
+                            file: path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string()),
+                            path: path.display().to_string(),
+                            date: "Just now".into(),
+                            stored: Some(stored),
+                        },
+                    );
+                    self.next_quarantine_id += 1;
+                    held += 1;
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        if held > 0 {
+            self.notify(
+                "Broken shortcuts removed",
+                &format!("{held} shortcut(s) were moved to Quarantine."),
+                Severity::Info,
+                true,
+            );
+        }
+        if failed > 0 {
+            self.notify(
+                "Some shortcuts could not be removed",
+                &format!("{failed} shortcut(s) are still in place."),
+                Severity::Warning,
+                true,
+            );
+        }
+        failed == 0
+    }
+
     pub fn resolve_all(&mut self) {
-        let items: Vec<(u32, String, String, bool, FindingAction)> = self
+        let items: Vec<(u32, String, String, bool, FindingAction, Vec<PathBuf>)> = self
             .scan
             .as_ref()
             .map(|s| {
@@ -950,6 +1021,7 @@ impl AegisApp {
                             f.detail.clone(),
                             f.severity == Severity::Threat,
                             f.action,
+                            f.files.clone(),
                         )
                     })
                     .collect()
@@ -962,7 +1034,8 @@ impl AegisApp {
         let mut threats = 0;
         let mut failed = 0;
         let mut junk = false;
-        for (id, title, path, threat, action) in &items {
+        let mut shortcut_files: Vec<PathBuf> = Vec::new();
+        for (id, title, path, threat, action, files) in &items {
             if *threat {
                 match self.add_quarantine(title, path) {
                     Ok(()) => {
@@ -975,7 +1048,11 @@ impl AegisApp {
                     }
                 }
             } else {
-                junk |= *action == FindingAction::CleanJunk;
+                match action {
+                    FindingAction::CleanJunk => junk = true,
+                    FindingAction::RemoveShortcuts => shortcut_files.extend(files.iter().cloned()),
+                    FindingAction::None => {}
+                }
                 done.push(*id);
             }
         }
@@ -988,6 +1065,9 @@ impl AegisApp {
         }
         if junk {
             self.clean_junk();
+        }
+        if !shortcut_files.is_empty() {
+            self.remove_shortcuts(&shortcut_files);
         }
         let total = done.len();
         self.notify(
@@ -1773,6 +1853,19 @@ fn load_startup() -> Vec<startup::StartupEntry> {
     }
 }
 
+/// Broken shortcuts under the usual folders (empty in tests so they never
+/// touch the machine).
+fn load_broken_shortcuts() -> Vec<PathBuf> {
+    #[cfg(test)]
+    {
+        Vec::new()
+    }
+    #[cfg(not(test))]
+    {
+        shortcuts::broken()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1789,7 +1882,7 @@ mod tests {
         let scan = app.scan.as_ref().unwrap();
         assert_eq!(scan.status, ScanStatus::Finished);
         assert_eq!(scan.overall(), 100);
-        assert!(scan.findings.len() >= 4);
+        assert!(scan.findings.len() >= 3);
         assert!(app.scan_history.len() >= 3);
         app.resolve_all();
         assert_eq!(app.scan.as_ref().unwrap().unresolved(), 0);
@@ -1906,6 +1999,7 @@ mod tests {
             detail: "C:\\Users\\Public\\eicar.com".into(),
             resolved: false,
             action: FindingAction::None,
+            files: Vec::new(),
         });
         app.resolve(999);
         assert_eq!(app.quarantine.len(), before + 1);
@@ -1928,6 +2022,7 @@ mod tests {
             detail: file.display().to_string(),
             resolved: false,
             action: FindingAction::None,
+            files: Vec::new(),
         });
         app.resolve(500);
         assert!(!file.exists(), "the file should have been moved away");
@@ -1952,6 +2047,38 @@ mod tests {
         let id = item.id;
         app.delete_quarantine(id);
         assert!(!app.quarantine.iter().any(|q| q.id == id));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn resolving_broken_shortcuts_moves_them_to_quarantine() {
+        let dir = std::env::temp_dir().join(format!("sparkpc-shortcut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("broken.lnk");
+        std::fs::write(&file, b"not really a shortcut").unwrap();
+
+        let mut app = AegisApp::new(None);
+        app.start_scan(ScanKind::Smart);
+        app.scan.as_mut().unwrap().findings.push(Finding {
+            id: 501,
+            stage: 2,
+            severity: Severity::Warning,
+            title: "1 broken shortcut(s)".into(),
+            detail: "Pointing at files that no longer exist".into(),
+            resolved: false,
+            action: FindingAction::RemoveShortcuts,
+            files: vec![file.clone()],
+        });
+        app.resolve(501);
+        assert!(!file.exists(), "the shortcut should have been moved away");
+        let item = app
+            .quarantine
+            .iter()
+            .find(|q| q.threat == "Broken shortcut")
+            .unwrap();
+        assert!(item.stored.as_ref().unwrap().exists());
+        let id = item.id;
+        app.delete_quarantine(id);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

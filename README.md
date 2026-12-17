@@ -55,6 +55,8 @@ its shields and their state.
   elsewhere the package lands in your Downloads folder.
 - **Full Scan** &mdash; sweeps every area the scanner knows about.
 - **Custom Scan** &mdash; pick exactly the folders and drives you want.
+- **Broken shortcut check** &mdash; reads the .lnk files on your Desktop and Start Menu (and
+  dangling symlinks elsewhere) and can move the broken ones to Quarantine.
 - **Scan history** &mdash; what ran, when, and what it found.
 
 ### Watch your back in real time
@@ -161,9 +163,9 @@ This is a UI and behaviour rebuild made for learning and fun, with a small real 
 engine on top: it walks actual files and detects the EICAR test file and a short list of
 known-bad SHA-256 hashes. It has no heuristics, no cloud lookups and no malware
 definitions &mdash; do not rely on it for real protection. The junk finding is tied to the
-real junk list of the Performance page and the startup finding to the real startup entries;
-the shortcut, registry, cookie and browser add-on items are demo data that only clear from
-the list.
+real junk list of the Performance page, the startup finding to the real startup entries and
+the shortcut finding to a real check of the Desktop and Start Menu; the registry, cookie and
+browser add-on items are demo data that only clear from the list.
 
 Not affiliated with AVG or Gen Digital. No AVG artwork or wording is used; the interface is
 original work inspired by the product category.

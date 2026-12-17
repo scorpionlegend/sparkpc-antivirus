@@ -532,8 +532,11 @@ pub enum FindingAction {
     None,
     /// Run the junk cleaner.
     CleanJunk,
+    /// Move the listed broken shortcuts to quarantine.
+    RemoveShortcuts,
 }
 
+#[derive(Clone)]
 pub struct Finding {
     pub id: u32,
     pub stage: usize,
@@ -542,6 +545,8 @@ pub struct Finding {
     pub detail: String,
     pub resolved: bool,
     pub action: FindingAction,
+    /// Files the action works on, when it needs them.
+    pub files: Vec<std::path::PathBuf>,
 }
 
 pub struct ScanRun {
