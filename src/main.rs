@@ -3,6 +3,9 @@
 //! Run normally to use the app, or with `--screenshot <file.png>` to render a
 //! fixed number of frames, save the window picture and exit (used for checks).
 
+// A GUI app: no console window should ever appear behind the window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod icon_raster;
 mod model;
