@@ -155,3 +155,5 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          # Tags with a suffix (v1.0.0-rc.1) become pre-releases.
+          prerelease: ${{ contains(github.ref_name, '-') }}
