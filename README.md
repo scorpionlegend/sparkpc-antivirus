@@ -93,18 +93,19 @@ its shields and their state.
 Grab the app from the
 [latest release](https://github.com/scorpionlegend/sparkpc-antivirus/releases/latest):
 
-| Platform | Package |
+| Platform | Packages |
 |---|---|
-| Windows 10 / 11 (64-bit) | `SparkPC-Antivirus-windows-x64.exe` &mdash; portable, no installer |
-| macOS (Apple Silicon) | `SparkPC-Antivirus-macos.tar.gz` |
-| Linux (64-bit) | `SparkPC-Antivirus-linux-x64.tar.gz` |
+| Windows 10 / 11 (64-bit) | `SparkPC-Antivirus-windows-x64.exe` (portable) &middot; `SparkPC-Antivirus-windows-x64.msi` (installer) |
+| macOS | `SparkPC-Antivirus-macos.dmg` &middot; `SparkPC-Antivirus-macos.pkg` &middot; `SparkPC-Antivirus-macos.tar.gz` |
+| Debian / Ubuntu | `SparkPC-Antivirus-linux-x64.deb` |
+| Fedora / RHEL / openSUSE | `SparkPC-Antivirus-linux-x64.rpm` |
+| Any Linux (portable) | `SparkPC-Antivirus-linux-x64.AppImage` &middot; `SparkPC-Antivirus-linux-x64.tar.gz` |
+| Flatpak | `SparkPC-Antivirus-linux-x64.flatpak` |
 
-The archives contain the `sparkpc-antivirus` executable &mdash; unpack with
-`tar -xzf <file>` and run it. Release packages for every platform are built by
-GitHub Actions on `v*` tags.
+Release packages for every platform are built by GitHub Actions on `v*` tags.
 
 The executables are unsigned, so Windows SmartScreen may warn: choose **More info
-&rarr; Run anyway**. On macOS, right-click the binary and choose **Open** the first time.
+&rarr; Run anyway**. On macOS, right-click the app and choose **Open** the first time.
 
 ## System requirements
 
