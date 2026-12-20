@@ -96,7 +96,7 @@ impl Page {
             Page::PersonalData => ShieldCategory::PersonalData.subtitle(),
             Page::Firewall => "Control what can reach this PC over the network",
             Page::Privacy => "Keep your camera, data and browsing to yourself",
-            Page::Performance => "Clean up junk and keep your apps fresh",
+            Page::Performance => "Manage startup apps and keep your software fresh",
             Page::Quarantine => "Suspicious files are kept here, harmless until you decide",
             Page::Notifications => "What SparkPC has done recently",
             Page::Settings => "How SparkPC behaves on this PC",
@@ -177,8 +177,6 @@ pub struct AegisApp {
     pub notifications: Vec<NotificationItem>,
     pub toasts: Vec<Toast>,
 
-    pub junk: Vec<JunkCategory>,
-    pub cleaning: Option<f32>,
     pub software: Vec<SoftwareItem>,
     pub drivers: Vec<DriverItem>,
     /// The user's real startup entries.
@@ -269,8 +267,6 @@ impl AegisApp {
             saved_config: String::new(),
             notifications: vec![],
             toasts: vec![],
-            junk: default_junk(),
-            cleaning: None,
             software: default_software(),
             drivers: default_drivers(),
             startup: load_startup(),
@@ -661,16 +657,6 @@ impl AegisApp {
             }
         }
 
-        // Junk cleaning animation.
-        if let Some(p) = &mut self.cleaning {
-            want_repaint = true;
-            *p += dt / 1.6;
-            if *p >= 1.0 {
-                self.cleaning = None;
-                self.clean_junk();
-            }
-        }
-
         // Keep the configuration file in step with the UI (at most every 0.5 s).
         self.config_timer += dt;
         if self.config_timer >= 0.5 {
@@ -1031,22 +1017,12 @@ impl AegisApp {
                 files: Vec::new(),
             });
         };
-        // The junk finding mirrors the real junk list of the Performance page.
-        let junk_mb: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
-        let junk_label = if junk_mb >= 1024 {
-            format!("{:.1} GB of junk files", junk_mb as f32 / 1024.0)
-        } else {
-            format!("{junk_mb} MB of junk files")
-        };
         // Broken shortcuts are checked for real.
         let broken = load_broken_shortcuts();
         // ...and so are the browser add-ons.
         let addon_list = load_suspicious_addons();
         match kind {
             ScanKind::Smart => {
-                if junk_mb > 0 {
-                    push(1, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Temporary files, browser cache and leftovers", &mut out);
-                }
                 if !broken.is_empty() {
                     push(2, Severity::Warning, FindingAction::RemoveShortcuts, &format!("{} broken shortcut(s)", broken.len()), "Pointing at files that no longer exist", &mut out);
                     if let Some(f) = out.last_mut() {
@@ -1067,15 +1043,8 @@ impl AegisApp {
                         f.files = broken.clone();
                     }
                 }
-                if junk_mb > 0 {
-                    push(2, Severity::Warning, FindingAction::CleanJunk, &junk_label, "Old installers, logs and cache", &mut out);
-                }
             }
-            ScanKind::Custom => {
-                if junk_mb > 0 {
-                    push(0, Severity::Warning, FindingAction::CleanJunk, &junk_label, "In the selected folder", &mut out);
-                }
-            }
+            ScanKind::Custom => {}
         }
         if !addon_list.is_empty() {
             let stage = match kind {
@@ -1107,24 +1076,6 @@ impl AegisApp {
         out
     }
 
-    /// Runs the junk cleaner on the selected categories.
-    fn clean_junk(&mut self) {
-        let freed: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
-        for j in &mut self.junk {
-            if j.selected {
-                j.size_mb = 0;
-            }
-        }
-        if freed > 0 {
-            self.notify(
-                "Junk cleaned",
-                &format!("{:.2} GB of junk was removed.", freed as f32 / 1024.0),
-                Severity::Info,
-                true,
-            );
-        }
-    }
-
     pub fn resolve(&mut self, finding_id: u32) {
         let Some(finding) = self
             .scan
@@ -1152,10 +1103,6 @@ impl AegisApp {
             }
         } else {
             match finding.action {
-                FindingAction::CleanJunk => {
-                    self.clean_junk();
-                    true
-                }
                 FindingAction::RemoveShortcuts => self.remove_shortcuts(&finding.files),
                 FindingAction::RemoveAddons => {
                     self.pending_addons = Some(PendingAddons {
@@ -1308,7 +1255,6 @@ impl AegisApp {
         let mut done: Vec<u32> = Vec::new();
         let mut threats = 0;
         let mut failed = 0;
-        let mut junk = false;
         let mut shortcut_files: Vec<PathBuf> = Vec::new();
         for (id, title, path, threat, action, files) in &items {
             if *threat {
@@ -1324,10 +1270,6 @@ impl AegisApp {
                 }
             } else {
                 match action {
-                    FindingAction::CleanJunk => {
-                        junk = true;
-                        done.push(*id);
-                    }
                     FindingAction::RemoveShortcuts => {
                         shortcut_files.extend(files.iter().cloned());
                         done.push(*id);
@@ -1344,9 +1286,6 @@ impl AegisApp {
                     f.resolved = true;
                 }
             }
-        }
-        if junk {
-            self.clean_junk();
         }
         if !shortcut_files.is_empty() {
             self.remove_shortcuts(&shortcut_files);
@@ -2249,7 +2188,7 @@ mod tests {
         let scan = app.scan.as_ref().unwrap();
         assert_eq!(scan.status, ScanStatus::Finished);
         assert_eq!(scan.overall(), 100);
-        assert!(scan.findings.len() >= 3);
+        assert!(scan.findings.len() >= 2);
         assert!(app.scan_history.len() >= 3);
         app.resolve_all();
         assert_eq!(app.scan.as_ref().unwrap().unresolved(), 0);
@@ -2322,35 +2261,6 @@ mod tests {
         assert!(app.score() < before);
         app.firewall_enabled = false;
         assert!(app.score() <= before.saturating_sub(20));
-    }
-
-    #[test]
-    fn resolving_the_junk_finding_cleans_the_junk_list() {
-        let mut app = AegisApp::new(None);
-        app.start_scan(ScanKind::Smart);
-        let junk_finding = app
-            .scan
-            .as_ref()
-            .unwrap()
-            .findings
-            .iter()
-            .find(|f| f.action == FindingAction::CleanJunk)
-            .map(|f| f.id)
-            .unwrap();
-        let before: u64 = app.junk.iter().map(|j| j.size_mb).sum();
-        assert!(before > 0);
-        app.resolve(junk_finding);
-        let after: u64 = app.junk.iter().map(|j| j.size_mb).sum();
-        assert!(after < before, "junk should have been cleaned");
-        assert!(app
-            .scan
-            .as_ref()
-            .unwrap()
-            .findings
-            .iter()
-            .find(|f| f.id == junk_finding)
-            .unwrap()
-            .resolved);
     }
 
     #[test]

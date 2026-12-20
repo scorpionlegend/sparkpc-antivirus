@@ -92,7 +92,6 @@ its shields and their state.
 - **Startup apps** &mdash; the real list of what opens when you sign in (Windows Run key and
   Startup folder, `~/.config/autostart` on Linux, LaunchAgents on macOS), each with a switch;
   turning one off is reversible.
-- **Junk Cleaner** &mdash; clears junk by category, with the size of each shown first.
 - **Software Updater** &mdash; keeps the programs you use current.
 - **Driver Updater** &mdash; finds and installs driver updates.
 
@@ -177,11 +176,10 @@ Useful flags:
 This is a UI and behaviour rebuild made for learning and fun, with a small real scan
 engine on top: it walks actual files and detects the EICAR test file and a short list of
 known-bad SHA-256 hashes. It has no heuristics, no cloud lookups and no malware
-definitions &mdash; do not rely on it for real protection. The junk finding is tied to the
-real junk list of the Performance page, the startup finding to the real startup entries, the
-shortcut finding to a real check of the Desktop and Start Menu, and the add-on finding to the
-extensions installed in your Chromium browsers; the registry and cookie items are demo data
-that only clear from the list.
+definitions &mdash; do not rely on it for real protection. The startup finding comes from
+the real startup entries, the shortcut finding from a real check of the Desktop and Start
+Menu, and the add-on finding from the extensions installed in your Chromium browsers; the
+registry and cookie items are demo data that only clear from the list.
 
 Not affiliated with AVG or Gen Digital. No AVG artwork or wording is used; the interface is
 original work inspired by the product category.

@@ -550,7 +550,6 @@ pub enum Icon {
     Gear,
     Globe,
     Update,
-    Broom,
     Check,
     Alert,
     Close,
@@ -704,21 +703,6 @@ pub fn icon(ui: &Ui, rect: Rect, kind: Icon, color: Color32) {
                 vec![pt(-0.55, 0.5), pt(0.55, 0.5)],
                 stroke,
             ));
-        }
-        Icon::Broom => {
-            painter.line_segment([pt(-0.1, -0.6), pt(0.1, 0.1)], stroke);
-            painter.add(Shape::line(
-                vec![
-                    pt(-0.35, 0.1),
-                    pt(0.4, 0.1),
-                    pt(0.55, 0.62),
-                    pt(-0.5, 0.62),
-                ],
-                stroke,
-            ));
-            painter.line_segment([pt(-0.28, 0.24), pt(-0.34, 0.52)], stroke);
-            painter.line_segment([pt(-0.02, 0.24), pt(-0.02, 0.52)], stroke);
-            painter.line_segment([pt(0.24, 0.24), pt(0.32, 0.52)], stroke);
         }
         Icon::Check => {
             painter.add(Shape::line(

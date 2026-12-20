@@ -1417,68 +1417,8 @@ impl AegisApp {
 
     pub fn page_performance(&mut self, ui: &mut Ui) {
         let p = self.palette;
-        let total_mb: u64 = self.junk.iter().map(|j| j.size_mb).sum();
-        let selected_mb: u64 = self.junk.iter().filter(|j| j.selected).map(|j| j.size_mb).sum();
-        let mut clean = false;
         let mut update_all = false;
         let mut update_drivers = false;
-
-        theme::card(ui, &p, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
-                ui.painter().circle_filled(rect.center(), 21.0, p.green_soft);
-                theme::icon(ui, rect.shrink(11.0), Icon::Broom, p.green);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Junk Cleanup").size(17.0).strong().color(p.text));
-                    ui.label(
-                        RichText::new(format!(
-                            "{:.1} GB of junk found - {:.1} GB selected",
-                            total_mb as f32 / 1024.0,
-                            selected_mb as f32 / 1024.0
-                        ))
-                        .size(11.5)
-                        .color(p.muted),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.cleaning.is_none()
-                        && theme::primary_button(ui, &p, "Clean now", Some(Icon::Broom)).clicked()
-                    {
-                        clean = true;
-                    }
-                });
-            });
-            if let Some(progress) = self.cleaning {
-                ui.add_space(8.0);
-                theme::progress(ui, &p, progress, p.green, 6.0);
-            }
-            ui.add_space(10.0);
-            theme::divider(ui, &p);
-            ui.add_space(6.0);
-            let mut rows: Vec<(String, u64, bool)> = self
-                .junk
-                .iter()
-                .map(|j| (j.name.to_string(), j.size_mb, j.selected))
-                .collect();
-            for (i, (name, size, selected)) in rows.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    if ui.checkbox(selected, "").changed() {
-                        self.junk[i].selected = *selected;
-                    }
-                    ui.label(RichText::new(name.as_str()).size(12.0).color(p.text));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{:.0} MB", *size))
-                                .size(11.0)
-                                .color(if *size == 0 { p.faint } else { p.muted }),
-                        );
-                    });
-                });
-            }
-        });
-        if clean {
-            self.cleaning = Some(0.0);
-        }
 
         ui.add_space(14.0);
         theme::section(ui, &p, "Startup apps");

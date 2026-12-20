@@ -530,8 +530,6 @@ pub enum ScanStatus {
 pub enum FindingAction {
     /// Nothing to do beyond marking the finding resolved.
     None,
-    /// Run the junk cleaner.
-    CleanJunk,
     /// Move the listed broken shortcuts to quarantine.
     RemoveShortcuts,
     /// Move the listed browser add-ons to quarantine.
@@ -625,23 +623,6 @@ pub struct Toast {
     pub body: String,
     pub severity: Severity,
     pub born: f64,
-}
-
-pub struct JunkCategory {
-    pub name: &'static str,
-    pub size_mb: u64,
-    pub selected: bool,
-}
-
-pub fn default_junk() -> Vec<JunkCategory> {
-    vec![
-        JunkCategory { name: "Temporary files", size_mb: 486, selected: true },
-        JunkCategory { name: "Browser cache", size_mb: 312, selected: true },
-        JunkCategory { name: "Thumbnail cache", size_mb: 74, selected: true },
-        JunkCategory { name: "Log files", size_mb: 128, selected: true },
-        JunkCategory { name: "Recycle bin", size_mb: 902, selected: true },
-        JunkCategory { name: "Leftover installers", size_mb: 356, selected: false },
-    ]
 }
 
 pub struct SoftwareItem {
